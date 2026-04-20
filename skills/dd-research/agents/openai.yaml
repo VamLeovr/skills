@@ -1,0 +1,4 @@
+interface:
+  display_name: "DD Research"
+  short_description: "高密度工作底稿、客户供应链判断、group-muscle 映射与 sponsor 正文版 DD 研究"
+  default_prompt: "Use $dd-research to produce a paragraph-led reviewed 工作底稿版 with section-2 customer-supply-chain status, optional section-3 group-muscle map, and a sponsor-style 纯正文版."

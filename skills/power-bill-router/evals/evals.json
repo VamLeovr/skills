@@ -1,0 +1,23 @@
+{
+  "skill_name": "power-bill-router",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "共享盘里有个根目录，下面每个子文件夹是一块电表一整年的电费结算单。帮我按南方电网规则做电费录入，每个文件夹输出一张月表，再给我一张总表，文件都用 CSV。",
+      "expected_output": "The skill asks for or confirms the provider, scans leaf folders, keeps folder-level outputs separate, and produces CSV-first monthly summaries plus a global summary.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "这个目录里是国家电网的电费单，不要表号，只要每个文件夹的月度汇总和总表，另外保留跳过文件和原始提取的 CSV 留痕。",
+      "expected_output": "The skill routes to the State Grid reference, omits meter-number extraction, and specifies the raw/skipped/monthly/master CSV outputs.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "我给你一个 PDF 树目录，你先别混在一起处理。每个叶子文件夹单独做，遇到一个月 3 张明细单要自动合并，电价用加权平均，最后把全局 12 个月总表也给我。",
+      "expected_output": "The skill preserves leaf-folder isolation, uses deterministic aggregation, and explains weighted-average pricing at the monthly summary layer.",
+      "files": []
+    }
+  ]
+}

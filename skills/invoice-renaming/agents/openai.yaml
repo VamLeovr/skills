@@ -1,0 +1,4 @@
+interface:
+  display_name: "Invoice Renaming"
+  short_description: "Batch rename Chinese travel reimbursement PDFs in place"
+  default_prompt: "Use $invoice-renaming to batch rename a folder of Chinese travel reimbursement PDFs in place, using category prefixes like 酒店-城市 and 高铁-出发站-到达站-mmdd without creating subfolders."

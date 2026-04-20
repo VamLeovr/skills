@@ -1,0 +1,38 @@
+{
+  "skill_name": "invoice-renaming",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "把这个文件夹里的差旅报销 PDF 一次性重命名，不要建子目录，类别放在前面，高铁按出发站-到达站-mmdd命名。",
+      "expected_output": "The assistant uses the invoice-renaming skill, runs the rename script on the provided folder, and keeps files in place without creating folders.",
+      "files": [],
+      "expectations": [
+        "The response or execution makes it clear that files are renamed in place.",
+        "The workflow uses the rename_invoices.py script.",
+        "The skill does not propose creating category subfolders."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "给你一个路径，里面有滴滴、酒店、水单、地铁票和铁路电子客票，按报销规则统一改名。",
+      "expected_output": "The assistant recognizes mixed travel reimbursement PDFs and applies the category-plus-city naming rules with one batch rename workflow.",
+      "files": [],
+      "expectations": [
+        "The response identifies this as a folder-based invoice rename task.",
+        "The assistant applies category-specific naming rules such as 酒店-城市 and 高铁-出发站-到达站-mmdd.",
+        "The assistant does not ask to move files into folders."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "先帮我看看这个报销文件夹里都有什么票，再按你之前定的命名规则直接改名。",
+      "expected_output": "The assistant first summarizes invoice categories briefly, then uses the same skill workflow to rename the PDFs in place.",
+      "files": [],
+      "expectations": [
+        "The assistant supports a brief category summary before renaming.",
+        "The rename operation still happens in place through the invoice-renaming workflow.",
+        "The response stays concise rather than generating a long report."
+      ]
+    }
+  ]
+}

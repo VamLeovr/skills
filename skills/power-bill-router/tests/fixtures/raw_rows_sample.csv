@@ -1,0 +1,6 @@
+folder_name,folder_path,provider,month,source_pdf,total_fee,total_quantity,尖峰电量,尖峰电价,峰段电量,峰段电价,平段电量,平段电价,谷段电量,谷段电价,深谷电量,深谷电价
+alpha-meter,/data/alpha,csg,2025-01,alpha-202501-a.pdf,100,65,0,0,10,1.0,20,0.5,30,0.2,5,0.1
+alpha-meter,/data/alpha,csg,2025-01,alpha-202501-b.pdf,150,55,0,0,15,1.2,25,0.6,10,0.3,5,0.05
+alpha-meter,/data/alpha,csg,2025-02,alpha-202502-a.pdf,200,50,0,0,30,1.1,10,0.8,5,0.4,5,0.1
+beta-meter,/data/beta,sgcc,2025-01,beta-202501-a.pdf,200,45,0,0,20,1.5,10,0.7,5,0.4,10,0.2
+beta-meter,/data/beta,sgcc,2025-02,beta-202502-a.pdf,300,50,5,1.8,10,1.4,15,0.9,20,0.5,0,0
