@@ -1,0 +1,16 @@
+{addressee}：
+         我部【{project_name_bracket}】已经项目评审委员会{committee_session}审议和表决，会议纪要编号为 {minutes_no}，签发日期为{issue_date}。根据公司最新发布的《项目评审管理办法》的相关规定，表决结果为通过。
+
+         本项目的交易结构分别为：
+         {transaction_structure_paragraph}
+         截止{portfolio_cutoff_date}，我部累计投放项目金额{portfolio_amount}，加权平均税后XIRR为{portfolio_weighted_tax_xirr}。{pricing_status_paragraph}
+
+         以下为项目具体情况：
+         {project_specifics_paragraph}
+
+         {counterparties_block}
+
+         鉴于：{rationale_paragraph}
+
+         综上所述，我部拟申请{project_name_full}按照税后XIRR {tax_xirr_display}进行投放。         
+         以上妥否，请领导批示。

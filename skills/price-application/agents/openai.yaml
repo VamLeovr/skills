@@ -1,0 +1,4 @@
+interface:
+  display_name: "Price Application"
+  short_description: "自动抽取尽调报告字段，直接返回完整价格审批邮件正文与证据引用"
+  default_prompt: "Use $price-application to extract fields from this due-diligence report, draft the pricing application email, and return the full email text plus evidence references inline."

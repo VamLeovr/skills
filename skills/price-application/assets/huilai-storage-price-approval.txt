@@ -1,0 +1,15 @@
+{addressee}：
+         我部【{project_name_bracket}】已经项目评审委员会{committee_session}审议和表决，会议纪要编号为 {minutes_no}，签发日期为{issue_date}。根据公司最新发布的《项目评审管理办法》的相关规定，表决结果为通过。
+
+         本项目的交易结构分别为：
+         {transaction_structure_paragraph}
+         截止{portfolio_cutoff_date}，我部累计投放项目金额{portfolio_amount}，加权平均税后XIRR为{portfolio_weighted_tax_xirr}。本次申请{project_name_full}分类属于投放定价表中的新能源类，税后XIRR收益率为{tax_xirr_display}，低于储能电站税后XIRR参考值{reference_or_challenge_rate}。根据我司最新颁布的《{pricing_policy_year}年公司租赁业务定价方案》相关要求，“如遇不满足行业分类差异化定价中的租赁合同利率要求或方案内未涵盖的特殊事项，需报公司总经理进行审批，一事一议”。
+
+         以下为项目具体情况：
+         {project_specifics_paragraph}
+
+         {counterparties_block}
+
+         鉴于：{rationale_paragraph}
+         综上所述，我部拟申请{project_name_full}按照税后XIRR {tax_xirr_display}进行投放。     
+         以上妥否，请领导批示。
