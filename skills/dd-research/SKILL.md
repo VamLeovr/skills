@@ -29,6 +29,19 @@ Mandatory precondition: before any formal report drafting, first pass an interna
 
 Default drafting rule: a shallow but technically correct draft is still a failed draft. Keep searching, mark the real gap, or stop on identity risk. Do not emit a minimum viable memo.
 
+## Fast Path
+
+Use this spine as the short execution order:
+
+1. `锁主体`：主体名、信用代码、地址/园区桥接完成
+2. `跑三类深挖 pass`：业务、产业链、股东/集团
+3. `写工作底稿版 / 主结论区`：先完成 section 1-4 的主结论区
+4. `路由高价值补充信息区`：把 reviewed 但暂不升主结论的内容收进去
+5. `做子 agent review / 补证 / changed-claims-only review`
+6. `从工作底稿版 / 主结论区抽取纯正文版`
+
+If Fast Path and detailed rules conflict, the detailed rules win.
+
 ## Workflow
 
 1. Confirm the working inputs:
