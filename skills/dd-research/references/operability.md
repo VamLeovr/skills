@@ -59,6 +59,27 @@ What it verifies:
 5. a screenshot can be captured
 6. the created tab can be closed cleanly
 
+## Smoke Check Use Policy
+
+- `public-web` static search only: smoke check optional
+- dynamic page extraction: smoke check recommended
+- `authenticated-web`: smoke check required once per session before first extraction
+- if a successful smoke check already exists in-session, do not rerun unless browser health changed:
+  - Chrome restarted
+  - proxy restarted
+  - login state changed
+  - `/health` failed
+
+## Public-Web Fallback Policy
+
+When runtime `web-access` is unavailable for `public-web` live-page extraction:
+
+- report the dependency failure clearly in the working notes or user-facing status
+- continue with the standard approved public-web search path for source discovery
+- use non-runtime public-web fetching only for directly reachable static pages that support source discovery or non-live verification without login or browser interaction
+- if the needed fact depends on rendered DOM, gated interaction, or browser-state evidence, keep it as a documented gap instead of simulating extraction
+- do not upgrade unsupported live-page claims into `主结论区` until runtime extraction is restored
+
 ## Task-Level Trace
 
 For meaningful authenticated-site queries, keep at least:

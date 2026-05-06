@@ -76,7 +76,11 @@ If Fast Path and detailed rules conflict, the detailed rules win.
    - Read [references/examples.md](references/examples.md) only when tone calibration is needed.
    - Copy [assets/report-template.md](assets/report-template.md) if a fixed skeleton helps.
    - When using logged-in or dynamic sites, also read [references/site-capability-matrix.md](references/site-capability-matrix.md) and [references/operability.md](references/operability.md).
-6. If the mode is `public-web` or `authenticated-web`, use [$web-access](/Users/vamlevord/.codex/skills/web-access/SKILL.md). Do not improvise a different browser workflow.
+6. Use the standard approved public-web search path for static `public-web` search.
+   - If `public-web` requires live-page extraction, use runtime [$web-access](/Users/vamlevord/.codex/skills/web-access/SKILL.md) first.
+   - If the mode is `authenticated-web`, use runtime [$web-access](/Users/vamlevord/.codex/skills/web-access/SKILL.md) first.
+   - If the runtime path is unavailable, report the dependency failure clearly before following the documented public-web fallback policy in [references/operability.md](references/operability.md).
+   - For `authenticated-web`, run `scripts/smoke-check.sh` before extraction unless a successful smoke check already exists in the current session.
 7. Complete the mandatory research passes before drafting:
    - `业务深挖 pass`
      - identify `主营业务 -> 产品矩阵 -> 拳头产品`
