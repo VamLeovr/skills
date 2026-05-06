@@ -18,6 +18,22 @@ Default claim destinations:
 - `工作底稿版 / 高价值补充信息区 / 单源量化信号`
 - `删除`
 
+For section-3 shareholder / platform support-related evidence, classify it into:
+
+- `当前业务协同事实`: current upstream / downstream business collaboration, current order flow, current channel sharing, current customer / supplier-system collaboration, current management / technical / procurement / capacity collaboration
+- `当前支持能力事实`: currently effective capital platform, currently available financing channel, currently effective guarantee / credit / resource-transfer mechanism
+- `历史支持事实`: past financing support, past guarantee events, past project support, past platform-level resource transfer
+- `历史状态事实`: former listing status, former高新技术企业 status, former白名单 entry, former member-enterprise identity
+
+Boundary rules for edge-case splits:
+
+- `当前支持能力事实` records support capacity or mechanisms that are currently available.
+- `当前业务协同事实` records operating collaboration already occurring in the business chain; `当前支持能力事实` records financing / guarantee / credit / resource-mobilization mechanisms that are currently available.
+- `历史支持事实` records realized support events that have already happened.
+- `历史状态事实` records past labels or identities and cannot independently prove current support.
+
+`历史支持事实` and `历史状态事实` may strengthen background judgment, but they do not independently establish `当前支持能力事实`; any current-capacity claim needs current mechanism evidence.
+
 Use `高价值补充信息区` for reviewed, useful, non-trivial background that should not disappear from the analyst hub, but is not yet strong enough for主体直连结论 or `纯正文版`.
 Use `高价值补充信息区 / 单源量化信号` for public, concrete, source-explicit, analyst-useful quantified signals that are worth keeping visible, but are not yet cross-verified enough for `主结论区`.
 

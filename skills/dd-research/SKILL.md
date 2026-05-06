@@ -114,6 +114,7 @@ If Fast Path and detailed rules conflict, the detailed rules win.
      - if a stronger information carrier is true and valuable but does not yet support a主体直连结论 strongly enough, keep it in `高价值补充信息区`
      - if the stronger information carrier was searched but could not be supported strongly enough even as background, mark it as `已检索未证实` rather than omitting it silently
      - complete the chain `股东背景 -> 集团业务布局 -> 研究主体所在环节 -> 协同机制 -> 经营韧性`
+     - for shareholder / platform support analysis in section 3, classify support-related evidence with the canonical four-class support-evidence model defined in [references/source-policy.md](references/source-policy.md), then route each claim by class before promotion into `主结论区`
      - for any affiliate, platform, filing entity, or capital-market carrier considered for `主结论区` or Mermaid, require both:
        - one explicit bridge to the research subject
        - one source-backed quantified fact
