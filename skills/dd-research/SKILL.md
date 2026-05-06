@@ -165,6 +165,20 @@ If Fast Path and detailed rules conflict, the detailed rules win.
 14. If the user asks for a delivery that can be pasted into Excel or credit memo cells, produce two layers in order:
    - `工作底稿版`: the primary, reviewed, information-dense draft with `主结论区` plus optional `高价值补充信息区`
    - `纯正文版`: fixed-format sponsor prose extracted only from `工作底稿版 / 主结论区`
+   - Before delivering `纯正文版`, run a routing-aware final prose gate.
+   - Check each sentence in `纯正文版` against `工作底稿版 / 主结论区` only.
+   - Allowed outcomes:
+   - `keep`
+   - `normalize into stronger sponsor prose`
+   - `move to 待补核事项 when allowed by final-prose-contract`
+   - `fail and reroute upstream`
+   - Flag if:
+     - the sentence contains analyst-process language such as `可推断` / `大概率` / `概率较高` / `更像` / `侧面印证` / `暂不足` / `不能直接视为` / `边界在于` / `不宜`
+     - the sentence cannot be traced to `工作底稿版 / 主结论区`
+     - the sentence weakens or distorts a locked section-2 customer-supply-chain level
+     - the sentence pulls directly from `高价值补充信息区` or `单源量化信号`
+   - The prose gate must never silently delete a material point with a traceable source.
+   - If the issue is routing rather than wording, fail the prose pass and fix the draft upstream.
 15. End with a conditional recommendation:
    - `建议推进`
    - `审慎推进`
@@ -188,6 +202,13 @@ If Fast Path and detailed rules conflict, the detailed rules win.
      - sections 1-4 main zones still read like a review ledger instead of a formal analyst memo
      - the delivered artifact still contains markers such as `复核输入稿`, `claim audit`, `candidate`, `未经过子 agent 强校验`, or `候选`
      - any affiliate, platform, or filing entity without `explicit bridge + quantified fact` is promoted into `主结论区` or Mermaid
+   - Artifact compliance checklist before delivery:
+     - every entity has both `工作底稿版` and `纯正文版` when required
+     - every section 1-4 in `工作底稿版` contains a complete `主结论区`
+     - `纯正文版` only uses facts already surviving in `工作底稿版 / 主结论区`
+     - `纯正文版` contains no banned or half-strength expressions
+     - section 2 customer-supply-chain level is preserved without weakening or distortion
+     - `单源量化信号` remains outside `纯正文版`
 
 ## Output Rules
 

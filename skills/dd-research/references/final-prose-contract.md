@@ -54,6 +54,7 @@ Do not use these in `纯正文版`:
 
 - `可推断`
 - `大概率`
+- `概率较高`
 - `更像`
 - `侧面印证`
 - `资料暂不足以判断`
@@ -100,6 +101,8 @@ Before delivering, ask:
 - Did I accidentally pull a point that existed only in `高价值补充信息区`?
 - Did this still sound like analyst scratch notes?
 - Did I accidentally leave in any banned phrases?
+- Did I accidentally leave any half-strength wording such as `概率较高` that still sounds like analyst process rather than direct-use prose?
 - Did I append a risk-boundary sentence after the sponsor conclusion?
+- Did I try to solve a routing problem by deleting content that should instead be fixed upstream in `工作底稿版 / 主结论区`?
 
 If yes, rewrite before emitting.
