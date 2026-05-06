@@ -11,6 +11,7 @@ Use this file to choose the correct report branch and keep the deliverable align
 - Treat `纯正文版` as an extraction layer built only from `工作底稿版 / 主结论区`.
 - Keep the writing in金融风控 / 投资研究风格, not marketing copy.
 - The formal `工作底稿版` should read like a final analyst memo, not a `claim-audit-input`, candidate sheet, or review ledger.
+- In sections 1-4, write the main argument as paragraphs first. Then close the `主结论区` with short audit fields for `缺口 / 已检索未证实`、`资料充分度`、`主要来源`.
 - In sections 1-4, default to paragraph-led writing:
   - `论点`: 1-2 complete sentences
   - `论据`: 1-3 dense paragraphs by default
@@ -41,6 +42,8 @@ Within each numbered section:
 
 #### 1. 主营业务与耗电逻辑
 
+- `本节必须回答`:
+  - `主营业务 -> 产品矩阵 -> 拳头产品 -> 用电逻辑`
 - `主结论区 / 论点`:
   - what the company actually does
   - why it is a制造型 industrial power consumer
@@ -52,16 +55,19 @@ Within each numbered section:
   - power-use clues from process, equipment, utilities, plant notices,招标,招聘, or project documents
 - `主结论区 / 判断 / 推断`:
   - answer the load question as far as evidence allows, such as `24h连续` / `双班轮转` / `日间为主`
+- `主结论区 / 结尾短字段`:
+  - `缺口 / 已检索未证实`
+    - unresolved conflicts in capacity or scale
+    - missing load-structure specifics after actual search
+  - `资料充分度`
+  - `主要来源`
 - `高价值补充信息区`:
   - use only when product history, legacy SKUs, old capacity lines, or adjacent process background is true and useful but not stable enough for the main thesis
-- `缺口 / 已检索未证实`:
-  - unresolved conflicts in capacity or scale
-  - missing load-structure specifics after actual search
-- `资料充分度`
-- `主要来源`
 
 #### 2. 行业定位、产业链位置与产业链地位
 
+- `本节必须回答`:
+  - `行业定位 -> 产业链位置 -> 核心客户供应链嵌入状态 -> 产业链地位`
 - `主结论区 / 论点`:
   - complete the chain `行业定位 -> 产业链位置 -> 核心客户供应链嵌入状态 -> 产业链地位`
 - `主结论区 / 论据` must cover:
@@ -77,17 +83,20 @@ Within each numbered section:
 - `主结论区 / 判断 / 推断`:
   - explain why the entity survives there
   - if the company is small or niche, say that plainly instead of assigning a flattering title
+- `主结论区 / 结尾短字段`:
+  - `缺口 / 已检索未证实`
+  - `资料充分度`
+  - `主要来源`
 - `高价值补充信息区`:
   - use for reviewed but non-thesis-grade market context, secondary rankings, or historical chain signals that should not disappear from the analyst hub
   - place `客户侧回查结果` here when customer-side backcheck is attempted: `已检索[客户年报/招股书/合格供应商名单/招标公告]；当前最强证据为[来源类型]；关系等级为[直接确认进入供应链 / 高概率处于供应链体系内 / 仅应用场景重合，未确认供货关系]；升级所需证据为[客户侧文件或双边文件]。`
   - when useful, keep 1-3 `核心客户供应链信号卡` in the shape `客户 / 体系 -> 关系强度 -> 证据来源 -> 未升入主结论原因`
   - when useful, keep `单源量化信号` in the shape `原始表述 -> 来源 -> 信号价值 -> 未升入主结论原因`
-- `缺口 / 已检索未证实`
-- `资料充分度`
-- `主要来源`
 
 #### 3. 股东背景、集团布局与产业协同
 
+- `本节必须回答`:
+  - `股东背景 -> 集团业务布局 -> 研究主体所在环节 -> 协同机制 -> 经营韧性`
 - `主结论区 / 论点`:
   - complete the chain `股东背景 -> 集团业务布局 -> 研究主体所在环节 -> 协同机制 -> 经营韧性`
 - `主结论区 / 论据` must cover:
@@ -113,6 +122,12 @@ Within each numbered section:
 - `主结论区 / 判断 / 推断`:
   - explain the mechanism, not just “there is synergy”
   - cost / quality / channel / order visibility / profit capture / management support / operating resilience are the right targets
+- `主结论区 / 结尾短字段`:
+  - `缺口 / 已检索未证实`
+    - keep real public-web gaps visible
+    - do not jump from a brand clue to a guarantee conclusion
+  - `资料充分度`
+  - `主要来源`
 - `高价值补充信息区`:
   - use for reviewed group-level entities, capital-market carriers, or upstream / downstream affiliates that are real and valuable but not yet strong enough for主体直连结论
   - never convert this zone into direct股权证明,刚性订单证明, or信用兜底
@@ -124,14 +139,11 @@ Within each numbered section:
     - a historical bridge / loading platform / filing bridge matters for understanding the structure
   - include only nodes that satisfy `explicit bridge + quantified fact`
   - use solid lines for confirmed bridges and dashed lines for historical or not-fully-locked bridges
-- `缺口 / 已检索未证实`:
-  - keep real public-web gaps visible
-  - do not jump from a brand clue to a guarantee conclusion
-- `资料充分度`
-- `主要来源`
 
 #### 4. 舆情动态与经营活跃度
 
+- `本节必须回答`:
+  - `当前是否仍处于活跃经营状态 + 关键活跃信号`
 - `主结论区 / 论点`:
   - summarize whether the company still looks operationally active
 - `主结论区 / 论据` must cover meaningful items only:
@@ -144,11 +156,12 @@ Within each numbered section:
   - financing or filing updates
   - meaningful negative items
 - `主结论区 / 判断 / 推断`
+- `主结论区 / 结尾短字段`:
+  - `缺口 / 已检索未证实`
+  - `资料充分度`
+  - `主要来源`
 - `高价值补充信息区`:
   - use for reviewed but secondary activity signals that help analysts understand the operating picture without upgrading them into core thesis drivers
-- `缺口 / 已检索未证实`
-- `资料充分度`
-- `主要来源`
 
 #### 5. 综合尽调结论
 
