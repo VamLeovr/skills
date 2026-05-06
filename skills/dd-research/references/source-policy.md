@@ -34,6 +34,25 @@ Boundary rules for edge-case splits:
 
 `历史支持事实` and `历史状态事实` may strengthen background judgment, but they do not independently establish `当前支持能力事实`; any current-capacity claim needs current mechanism evidence.
 
+For section-3 shareholder / platform support analysis, run `当前助力有效性校验` during review:
+
+- determine whether each shareholder / platform support claim still provides current decision-useful support
+- historical true facts are not sufficient by themselves
+- if a claim is only a `历史支持事实` or `历史状态事实`, it cannot support current shareholder / platform assistance unless it is bound to at least one source-backed `当前支持面`
+
+`当前支持面` means one or more of:
+
+- current business collaboration
+- current industry-chain collaboration
+- current order / channel / customer / supplier-system support
+- current management / technical / procurement / capacity collaboration
+- currently effective capital or financing support capability
+
+Routing guidance for historical support claims:
+
+- if a shareholder/platform claim is only historical and has no `当前支持面`, it must not be upgraded into `主结论区`
+- if a historical support fact is retained, the review must say whether a `当前支持面` exists
+
 Use `高价值补充信息区` for reviewed, useful, non-trivial background that should not disappear from the analyst hub, but is not yet strong enough for主体直连结论 or `纯正文版`.
 Use `高价值补充信息区 / 单源量化信号` for public, concrete, source-explicit, analyst-useful quantified signals that are worth keeping visible, but are not yet cross-verified enough for `主结论区`.
 
@@ -169,6 +188,12 @@ The review sub-agent must return:
   - `倾向确认`
   - `不能确认`
   - `存在混淆风险`
+
+### A1. 当前助力有效性校验
+
+- determine whether each shareholder / platform support claim still provides current decision-useful support
+- historical true facts are not sufficient by themselves
+- if a claim is only a `历史支持事实` or `历史状态事实`, it cannot support current shareholder / platform assistance unless it is bound to at least one source-backed `当前支持面`
 
 ### B. Routing + Missing-positives checklist
 

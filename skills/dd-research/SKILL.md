@@ -115,6 +115,16 @@ If Fast Path and detailed rules conflict, the detailed rules win.
      - if the stronger information carrier was searched but could not be supported strongly enough even as background, mark it as `已检索未证实` rather than omitting it silently
      - complete the chain `股东背景 -> 集团业务布局 -> 研究主体所在环节 -> 协同机制 -> 经营韧性`
      - for shareholder / platform support analysis in section 3, classify support-related evidence with the canonical four-class support-evidence model defined in [references/source-policy.md](references/source-policy.md), then route each claim by class before promotion into `主结论区`
+     - for section 3, run `当前助力有效性校验` during review:
+       - determine whether each shareholder / platform support claim still provides current decision-useful support
+       - historical true facts are not sufficient by themselves
+       - if a claim is only a `历史支持事实` or `历史状态事实`, it cannot support current shareholder / platform assistance unless it is bound to at least one source-backed `当前支持面`
+     - `当前支持面` means one or more of:
+       - current business collaboration
+       - current industry-chain collaboration
+       - current order / channel / customer / supplier-system support
+       - current management / technical / procurement / capacity collaboration
+       - currently effective capital or financing support capability
      - for any affiliate, platform, filing entity, or capital-market carrier considered for `主结论区` or Mermaid, require both:
        - one explicit bridge to the research subject
        - one source-backed quantified fact
@@ -148,6 +158,7 @@ If Fast Path and detailed rules conflict, the detailed rules win.
    - the review sub-agent is not a ghostwriter
    - it must return:
      - `A. claim audit`: classify reviewed claims as `可确认` / `倾向确认` / `不能确认` / `存在混淆风险`
+     - `A1. 当前助力有效性校验`: determine whether each shareholder / platform support claim still provides current decision-useful support; historical true facts are not sufficient by themselves; if a claim is only a `历史支持事实` or `历史状态事实`, it cannot support current shareholder / platform assistance unless it is bound to at least one source-backed `当前支持面`
      - `B. routing + missing-positives checklist`: for material claims, recommend `主结论区` / `高价值补充信息区` / `高价值补充信息区 / 单源量化信号` / `删除`, and list material omissions in quantified business facts, product matrix / flagship product, industry-position chain, customer-supply-chain status, parent / affiliate / listing-platform relationships, stronger-information-carrier coverage, operating-activity signals, delivery-boundary failures, and readability failures
    - do not deliver the reviewed `工作底稿版` until material items from the missing-positives checklist are either补证、降级、或明确保留为缺口
    - treat the review step as a `真而全 + 正确归层 + 正式底稿风格` gate, not just a `别写错` gate
