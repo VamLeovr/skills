@@ -79,11 +79,11 @@ Rule: if the title or first lines still contain markers such as `复核输入稿
 Rule: extract only from `工作底稿版 / 主结论区`. Do not pull directly from `高价值补充信息区` or `单源量化信号`.
 Rule: if section 2 in `工作底稿版 / 主结论区` already locks a customer-supply-chain status, preserve that exact level in `纯正文版`; do not rewrite it into vague wording like `存在清晰连接` or `服务于某场景`.
 
-1. 主营业务 + 产品矩阵 + 拳头产品 + 工业用电属性
+1. 主营业务 + 产品矩阵 + 拳头产品 + why it is an industrial power consumer
 
-2. 行业定位 + 产业链位置 + 核心客户供应链嵌入状态 + 产业链地位 + 生存韧性
+2. 行业定位 + 产业链位置 + 核心客户供应链嵌入状态 + 产业链地位 + survivability thesis
 
-3. 股东 / 集团背景 + 协同机制 + 经营韧性
+3. 股东 / 集团背景 + 协同机制 + operating-resilience thesis
 
 4. `综上所述，用电方在XX方面有优势：其一，……；其二，……；其三，……。`
 

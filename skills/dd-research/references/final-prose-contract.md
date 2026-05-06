@@ -33,7 +33,7 @@ Read this file before writing any `纯正文版`.
 Use this exact numbering:
 
 1. 主营业务 + 产品矩阵 + 拳头产品 + why it is an industrial power consumer
-2. 行业定位 + 产业链位置 + 产业链地位 + survivability thesis
+2. 行业定位 + 产业链位置 + 核心客户供应链嵌入状态 + 产业链地位 + survivability thesis
 3. 股东 / 集团背景 + 协同机制 + operating-resilience thesis
 4. one reusable conclusion-led paragraph:
 
