@@ -52,6 +52,9 @@ Routing guidance for historical support claims:
 
 - if a shareholder/platform claim is only historical and has no `当前支持面`, it must not be upgraded into `主结论区`
 - if a historical support fact is retained, the review must say whether a `当前支持面` exists
+- Examples that must be downgraded or removed from `主结论区` unless tied to a current support surface:
+- former NEEQ / listing-platform status that is no longer active
+- historical guarantee or completed financing support that has already completed and no longer proves current support capacity
 
 Use `高价值补充信息区` for reviewed, useful, non-trivial background that should not disappear from the analyst hub, but is not yet strong enough for主体直连结论 or `纯正文版`.
 Use `高价值补充信息区 / 单源量化信号` for public, concrete, source-explicit, analyst-useful quantified signals that are worth keeping visible, but are not yet cross-verified enough for `主结论区`.

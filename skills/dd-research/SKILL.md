@@ -119,6 +119,7 @@ If Fast Path and detailed rules conflict, the detailed rules win.
        - determine whether each shareholder / platform support claim still provides current decision-useful support
        - historical true facts are not sufficient by themselves
        - if a claim is only a `历史支持事实` or `历史状态事实`, it cannot support current shareholder / platform assistance unless it is bound to at least one source-backed `当前支持面`
+     - Do not let former listing status, completed financing support, or expired support events raise the apparent current strength of a shareholder/platform unless a current support surface is separately supported.
      - `当前支持面` means one or more of:
        - current business collaboration
        - current industry-chain collaboration
