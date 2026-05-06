@@ -137,7 +137,7 @@ If Fast Path and detailed rules conflict, the detailed rules win.
 9. Before any reviewed `public-web` or mixed public-web delivery:
    - if the current thread has not explicitly authorized delegation, ask once before drafting the batch
    - do not silently downgrade a requested final report into an unreviewed draft
-10. Before showing any analyst-facing first-part draft that relies on `public-web` or mixed public-web evidence, MUST run a sub-agent review once delegation is explicitly allowed:
+10. Before showing any `工作底稿版`, including section-2 `工作底稿版 / 高价值补充信息区` items such as `客户侧回查结果`, that relies on `public-web` or mixed public-web evidence, MUST run a sub-agent review once delegation is explicitly allowed:
    - this step is mandatory and blocking
    - every sub-agent used in this skill must run with model `gpt-5.4` and reasoning `xhigh`
    - the review sub-agent is not a ghostwriter
@@ -151,7 +151,7 @@ If Fast Path and detailed rules conflict, the detailed rules win.
    - it may work only from an explicit missing-claims list
    - it must return claim label, source URL, what the source actually supports, entity-lock note, and confidence
    - after integrating accepted additions, run one final `changed-claims-only` review
-12. Distinguish four claim states in the analyst-facing draft:
+12. Distinguish four claim states in the `工作底稿版`:
    - `事实`
    - `推断`
    - `缺口`
@@ -232,6 +232,8 @@ If Fast Path and detailed rules conflict, the detailed rules win.
   - `直接确认进入供应链`
   - `高概率处于供应链体系内`
   - `仅应用场景重合，未确认供货关系`
+- In the `工作底稿版`, when customer-side backcheck is attempted, record it explicitly in `工作底稿版 / 高价值补充信息区` as:
+  - `客户侧回查结果：已检索[客户年报/招股书/合格供应商名单/招标公告]；当前最强证据为[来源类型]；关系等级为[直接确认进入供应链 / 高概率处于供应链体系内 / 仅应用场景重合，未确认供货关系]；升级所需证据为[客户侧文件或双边文件]。`
 - In the `工作底稿版`, if the customer-side evidence is scoped to a `供应商组` / `供应商体系` / `关联企业口径` / `平台口径` rather than the single research-subject legal entity, do not write the subject itself as `直接确认进入供应链`.
 - In the `工作底稿版`, if a concrete public number has a clear source but lacks cross-verification, do not collapse it into one abstract discard sentence. Route it into `高价值补充信息区 / 单源量化信号`.
 - In the `工作底稿版`, do not stop section 3 at “股东背景较强” or “存在协同”. Name the group, business lines, material affiliates, subject role, and mechanism when supportable.

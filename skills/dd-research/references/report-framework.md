@@ -79,6 +79,7 @@ Within each numbered section:
   - if the company is small or niche, say that plainly instead of assigning a flattering title
 - `高价值补充信息区`:
   - use for reviewed but non-thesis-grade market context, secondary rankings, or historical chain signals that should not disappear from the analyst hub
+  - place `客户侧回查结果` here when customer-side backcheck is attempted: `已检索[客户年报/招股书/合格供应商名单/招标公告]；当前最强证据为[来源类型]；关系等级为[直接确认进入供应链 / 高概率处于供应链体系内 / 仅应用场景重合，未确认供货关系]；升级所需证据为[客户侧文件或双边文件]。`
   - when useful, keep 1-3 `核心客户供应链信号卡` in the shape `客户 / 体系 -> 关系强度 -> 证据来源 -> 未升入主结论原因`
   - when useful, keep `单源量化信号` in the shape `原始表述 -> 来源 -> 信号价值 -> 未升入主结论原因`
 - `缺口 / 已检索未证实`
