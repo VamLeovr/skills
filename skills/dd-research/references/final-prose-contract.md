@@ -19,6 +19,9 @@ Read this file before writing any `纯正文版`.
 - Treat the reviewed `工作底稿版 / 主结论区` as the only reasoning surface. `纯正文版` is extraction, formatting, and emphasis.
 - Never pull directly from `工作底稿版 / 高价值补充信息区`. If a supplement-only point feels too important to omit, the routing is wrong and must be fixed in the draft before writing `纯正文版`.
 - If the reviewed `主结论区` contains a material `产品矩阵`, `拳头产品`, `产业链地位`, `集团或关联平台`, or quantified scale point, preserve the strongest subset instead of rewriting it into vague prose.
+- For section 3, prefer current business collaboration, current industry-chain collaboration, and currently effective support capability over historical financing support when writing operating-resilience claims.
+- Former listing status, expired support events, and completed historical guarantees cannot be presented as current shareholder/platform support.
+- If current business collaboration is absent, say so plainly, assess current support capability separately, and keep historical support only as background.
 - Do not mention:
   - whether the report was reviewed
   - whether public-web was used

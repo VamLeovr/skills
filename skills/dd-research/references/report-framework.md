@@ -97,6 +97,7 @@ Within each numbered section:
 
 - `本节必须回答`:
   - `股东背景 -> 集团业务布局 -> 研究主体所在环节 -> 协同机制 -> 经营韧性`
+  - `业务协同优先：优先论证当前业务协同事实、当前产业链协同事实、当前支持能力事实；历史担保、历史融资支持、历史挂牌平台只能作为受控背景`
 - `主结论区 / 论点`:
   - complete the chain `股东背景 -> 集团业务布局 -> 研究主体所在环节 -> 协同机制 -> 经营韧性`
 - `主结论区 / 论据` must cover:
@@ -108,6 +109,7 @@ Within each numbered section:
   - group business lines and where the subject sits inside them
   - supportable quantified facts that strengthen the group thesis
   - when qualifying nodes exist, a short `show muscle` summary explaining why the group is materially stronger than a generic abstract brand clue
+  - prioritize `当前业务协同事实` over legacy financing support when arguing current resilience
 - if a group clue exists, continue searching until the public-web group map is as complete as available evidence allows, or mark the unresolved piece as `已检索未证实`
 - `更强信息载体` means any of:
   - core affiliate
@@ -122,6 +124,8 @@ Within each numbered section:
 - `主结论区 / 判断 / 推断`:
   - explain the mechanism, not just “there is synergy”
   - cost / quality / channel / order visibility / profit capture / management support / operating resilience are the right targets
+  - do not let historical guarantee or former listing status stand in for current support
+  - 当前业务协同缺席时直接写明，并单独判断是否存在当前支持能力；历史担保、已完成的历史融资支持、曾经挂牌平台只作为背景材料。
 - `主结论区 / 结尾短字段`:
   - `缺口 / 已检索未证实`
     - keep real public-web gaps visible
