@@ -125,7 +125,7 @@ Within each numbered section:
   - explain the mechanism, not just “there is synergy”
   - cost / quality / channel / order visibility / profit capture / management support / operating resilience are the right targets
   - do not let historical guarantee or former listing status stand in for current support
-  - 当前业务协同缺席时直接写明，并单独判断是否存在当前支持能力；历史担保、已完成的历史融资支持、曾经挂牌平台只作为背景材料。
+  - 当前业务协同缺席时直接写明，并单独判断是否存在当前支持能力；历史担保、已完成的历史融资支持、曾经挂牌平台不得进入当前支持判断。
 - `主结论区 / 结尾短字段`:
   - `缺口 / 已检索未证实`
     - keep real public-web gaps visible
@@ -135,6 +135,7 @@ Within each numbered section:
 - `高价值补充信息区`:
   - use for reviewed group-level entities, capital-market carriers, or upstream / downstream affiliates that are real and valuable but not yet strong enough for主体直连结论
   - never convert this zone into direct股权证明,刚性订单证明, or信用兜底
+  - keep time-anchored `历史支持事实` and `历史状态事实` here when they are true and useful background, but not sufficient for current-support conclusions
   - when useful, keep 1-3 `show muscle` mini-cards in the shape `它是谁 / 它做什么 / 最强量化事实 / 与研究主体关系标签`
 - `集团实力结构图（Mermaid，可选）`:
   - generate only when:

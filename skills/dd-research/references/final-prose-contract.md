@@ -21,7 +21,8 @@ Read this file before writing any `纯正文版`.
 - If the reviewed `主结论区` contains a material `产品矩阵`, `拳头产品`, `产业链地位`, `集团或关联平台`, or quantified scale point, preserve the strongest subset instead of rewriting it into vague prose.
 - For section 3, prefer current business collaboration, current industry-chain collaboration, and currently effective support capability over historical financing support when writing operating-resilience claims.
 - Former listing status, expired support events, and completed historical guarantees cannot be presented as current shareholder/platform support.
-- If current business collaboration is absent, say so plainly, assess current support capability separately, and keep historical support only as background.
+- If current business collaboration is absent, say so plainly and assess current support capability separately.
+- Time-anchored `历史支持事实` or `历史状态事实` do not enter `纯正文版` unless they have already been upgraded into current support conclusions in `工作底稿版 / 主结论区`.
 - Do not mention:
   - whether the report was reviewed
   - whether public-web was used
