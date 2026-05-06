@@ -125,6 +125,11 @@ If Fast Path and detailed rules conflict, the detailed rules win.
        - current order / channel / customer / supplier-system support
        - current management / technical / procurement / capacity collaboration
        - currently effective capital or financing support capability
+     - if a shareholder / platform support claim is historical rather than current, keep an explicit time anchor in the analyst-facing draft, such as:
+       - `曾于[日期/期间]挂牌`
+       - `已于[日期]终止挂牌`
+       - `该担保发生于[日期/期间]，当前是否仍生效需另核`
+     - do not compress historical support facts into timeless present-tense statements
      - for any affiliate, platform, filing entity, or capital-market carrier considered for `主结论区` or Mermaid, require both:
        - one explicit bridge to the research subject
        - one source-backed quantified fact

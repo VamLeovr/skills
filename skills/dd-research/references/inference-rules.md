@@ -8,6 +8,8 @@ Use this file before converting raw evidence into sponsor-style judgments.
 - `推断` is a limited commercial conclusion that follows from multiple facts.
 - `缺口` is anything that cannot be supported well enough.
 - `已检索未证实` means the line of inquiry was actually searched but could not be supported strongly enough.
+- a historical true fact without a time anchor can become a false current impression.
+- support claims about listing status, guarantees,资质, and platform identity must preserve time when current validity is not established.
 
 Never let a useful hypothesis turn into a fake fact.
 
