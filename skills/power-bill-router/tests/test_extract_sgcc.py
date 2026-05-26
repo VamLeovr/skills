@@ -349,6 +349,112 @@ class ExtractSGCCBillTest(unittest.TestCase):
         self.assertEqual("50", record["深谷电量"])
         self.assertEqual("0.79", record["深谷电价"])
 
+    def test_standard_segmented_bill_prefers_detail_quantities_over_total_quantity_component_rows(self) -> None:
+        module = load_module()
+        record, reason = module.extract_bill_record(
+            folder_name="湖南瑞吉",
+            folder_path="/tmp/湖南瑞吉",
+            source_pdf="4301681981422-202508.pdf",
+            page_rows=[
+                [
+                    "本期电费 | 440896.57元",
+                    "合计 | ￥440896.57",
+                ],
+                [
+                    "电能表编号：433000100000033176884，电价：大工业用电（1～10KV)",
+                    "正向有功 (总) | 469069",
+                    "正向有功 (尖峰) | 169409",
+                    "正向有功 (峰) | 101261",
+                    "正向有功 (谷) | 160280",
+                    "正向有功 (平) | 38119",
+                    "市场化购电电费 | 零售交易电费 | 总 | 469069 | 242873.93",
+                    "尖峰 | 169409 | 0.79102 | 134005.91",
+                    "峰 | 101261 | 0.65918 | 66749.23",
+                    "平 | 38119 | 0.41199 | 15704.65",
+                    "谷 | 160280 | 0.1648 | 26414.14",
+                    "上网环节线损费用 | 上网环节线损费用 | 总 | 469069 | 19854.54",
+                    "尖峰 | 169409 | 0.04996 | 8463.67",
+                    "峰 | 101261 | 0.04163 | 4215.5",
+                    "平 | 38119 | 0.02602 | 991.86",
+                    "谷 | 160280 | 0.01041 | 1668.51",
+                    "输配电费 | 总 | 469069 | 139008.05",
+                    "尖峰 | 169409 | 0.45274 | 76698.23",
+                    "峰 | 101261 | 0.37728 | 38203.75",
+                    "平 | 38119 | 0.2358 | 8988.46",
+                    "谷 | 160280 | 0.09432 | 15117.61",
+                    "系统运行费用 | 总 | 469069 | 26643.12",
+                    "平 | 469069 | 0.0568 | 26643.12",
+                    "政府性基金及附加 | 农网还贷 | 总 | 469069 | 0.02 | 9381.38",
+                    "重大水利工程建设基金 | 总 | 469069 | 0.00105 | 492.51",
+                    "可再生能源附加 | 总 | 469069 | 0.019 | 8912.31",
+                    "大中型水库移民后期扶持资金（中央） | 总 | 469069 | 0.0062 | 2908.24",
+                ],
+            ],
+        )
+
+        self.assertIsNone(reason)
+        assert record is not None
+        self.assertEqual("2025-08", record["month"])
+        self.assertEqual("469069", record["total_quantity"])
+        self.assertEqual("169409", record["尖峰电量"])
+        self.assertEqual("101261", record["峰段电量"])
+        self.assertEqual("38119", record["平段电量"])
+        self.assertEqual("160280", record["谷段电量"])
+
+    def test_system_component_row_does_not_overwrite_locked_detail_quantity(self) -> None:
+        module = load_module()
+        meter = module.MeterAccumulator()
+
+        module.parse_detail_quantity_row(
+            meter,
+            tokens=module.row_tokens("正向有功 (平) | 38119"),
+            row_text="正向有功 (平) | 38119",
+        )
+        meter.current_component = "system"
+        module.parse_segment_rate_row(
+            meter,
+            tokens=module.row_tokens("平 | 469069 | 0.0568 | 26643.12"),
+            row_text="平 | 469069 | 0.0568 | 26643.12",
+        )
+
+        self.assertEqual("38119", module.decimal_to_str(meter.chosen_quantities()["平段"]))
+
+    def test_energy_component_row_can_still_supply_quantity_when_detail_row_is_partial(self) -> None:
+        module = load_module()
+        meter = module.MeterAccumulator()
+
+        module.parse_detail_quantity_row(
+            meter,
+            tokens=module.row_tokens("正向有功 (平) | 11747"),
+            row_text="正向有功 (平) | 11747",
+        )
+        meter.current_component = "energy"
+        module.parse_segment_rate_row(
+            meter,
+            tokens=module.row_tokens("平 | 305353 | 0.46884 | 143161.7"),
+            row_text="平 | 305353 | 0.46884 | 143161.7",
+        )
+
+        self.assertEqual("305353", module.decimal_to_str(meter.component_quantities["平段"]))
+
+    def test_directory_component_row_can_supply_quantity_for_resident_tariff(self) -> None:
+        module = load_module()
+        meter = module.MeterAccumulator()
+
+        module.parse_detail_quantity_row(
+            meter,
+            tokens=module.row_tokens("正向有功 (平) | 11747"),
+            row_text="正向有功 (平) | 11747",
+        )
+        meter.current_component = "directory"
+        module.parse_segment_rate_row(
+            meter,
+            tokens=module.row_tokens("居民合表-居民(1～10KV）(平) | 11692 | 0.56075 | 6556.29"),
+            row_text="居民合表-居民(1～10KV）(平) | 11692 | 0.56075 | 6556.29",
+        )
+
+        self.assertEqual("11692", module.decimal_to_str(meter.component_quantities["平段"]))
+
     def test_summary_only_bill_is_skipped(self) -> None:
         module = load_module()
         record, reason = module.extract_bill_record(

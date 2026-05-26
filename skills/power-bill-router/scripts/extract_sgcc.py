@@ -75,6 +75,7 @@ TOTAL_ROW_TRIGGER_LABELS = (
 )
 
 RATE_COMPONENTS = {"energy", "line_loss", "transmission", "system", "directory"}
+NON_QUANTITY_COMPONENTS = {"system"}
 
 IGNORE_ROW_KEYWORDS = (
     "输配容（需）量电费",
@@ -135,8 +136,19 @@ class MeterAccumulator:
     )
     common_rate: Decimal = Decimal("0")
     current_component: str | None = None
+    total_quantity_hint: Decimal = Decimal("0")
 
     def chosen_quantities(self) -> dict[str, Decimal]:
+        detail_total = sum(self.detail_quantities.values(), Decimal("0"))
+        component_total = sum(self.component_quantities.values(), Decimal("0"))
+
+        if detail_total > 0 and component_total > 0 and self.total_quantity_hint > 0:
+            detail_distance = abs(detail_total - self.total_quantity_hint)
+            component_distance = abs(component_total - self.total_quantity_hint)
+            if detail_distance <= component_distance:
+                return self.detail_quantities
+            return self.component_quantities
+
         if any(value != 0 for value in self.component_quantities.values()):
             return self.component_quantities
         return self.detail_quantities
@@ -154,6 +166,7 @@ class SegmentEvidence:
     quantity_candidates: dict[str, list[Decimal]] = field(
         default_factory=lambda: {segment: [] for segment in SEGMENTS}
     )
+    has_direct_quantity_rows: bool = False
     component_rate_candidates: dict[str, dict[str, list[Decimal]]] = field(
         default_factory=lambda: {
             component: {segment: [] for segment in SEGMENTS}
@@ -340,6 +353,33 @@ def extract_quantity_rate_amount(tokens: list[str]) -> tuple[Decimal | None, Dec
             rate = numbers[0]
 
     return quantity, rate, amount
+
+
+def row_is_segment_quantity_candidate(
+    tokens: list[str],
+    *,
+    row_text: str,
+    current_component: str | None,
+) -> bool:
+    if current_component not in TOTAL_ROW_SEGMENT_COMPONENTS:
+        return False
+    if "本期电量" in row_text or "总电量" in row_text:
+        return False
+    if any(keyword in row_text for keyword in IGNORE_ROW_KEYWORDS):
+        return False
+
+    numbers = row_numbers(tokens)
+    if not numbers:
+        return False
+
+    if len(numbers) >= 2:
+        return True
+
+    labels = [normalize_label(token) for token in tokens if parse_decimal_token(token) is None]
+    if len(numbers) == 1 and len(labels) == 1 and labels[0] in {"尖峰", "尖", "峰段", "峰", "平段", "平", "谷段", "谷", "深谷", "深"}:
+        return True
+
+    return False
 
 
 def derive_quantity_candidates(
@@ -545,6 +585,24 @@ def parse_common_rate_row(
     return True
 
 
+def parse_total_quantity_hint_row(meter: MeterAccumulator, *, tokens: list[str], row_text: str) -> bool:
+    if "正向有功" in row_text or "正向无功" in row_text:
+        return False
+    if not row_has_total_token(tokens):
+        return False
+
+    numbers = row_numbers(tokens)
+    if not numbers:
+        return False
+
+    candidate = numbers[0]
+    if candidate <= 10:
+        return False
+
+    meter.total_quantity_hint = max(meter.total_quantity_hint, candidate)
+    return True
+
+
 def parse_segment_rate_row(
     meter: MeterAccumulator,
     *,
@@ -571,7 +629,8 @@ def parse_segment_rate_row(
     quantity = numbers[0]
     rate = numbers[-2] if len(numbers) >= 3 else numbers[-1]
     meter.segment_rates[segment] += rate
-    meter.component_quantities[segment] = max(meter.component_quantities[segment], quantity)
+    if meter.current_component not in NON_QUANTITY_COMPONENTS:
+        meter.component_quantities[segment] = max(meter.component_quantities[segment], quantity)
     return True
 
 
@@ -639,6 +698,8 @@ def extract_legacy_bill_record(
                 continue
 
             meter = meters[current_meter_key]
+
+            parse_total_quantity_hint_row(meter, tokens=tokens, row_text=row)
 
             if parse_detail_quantity_row(meter, tokens=tokens, row_text=row):
                 continue
@@ -711,6 +772,8 @@ def extract_standard_meter(
         if component is not None:
             meter.current_component = component
 
+        parse_total_quantity_hint_row(meter, tokens=tokens, row_text=row)
+
         if parse_detail_quantity_row(meter, tokens=tokens, row_text=row):
             continue
         if parse_segment_rate_row(meter, tokens=tokens, row_text=row):
@@ -751,6 +814,14 @@ def collect_block_evidence(block: MeterBlock) -> SegmentEvidence:
         text = normalize_label("".join(tokens))
         matched_common_row = False
         quantity, rate, amount = extract_quantity_rate_amount(tokens)
+
+        if "正向有功" in row and not is_total_quantity_row(row):
+            segment = detect_segment_from_tokens(tokens)
+            numbers = row_numbers(tokens)
+            if segment is not None and numbers:
+                evidence.has_direct_quantity_rows = True
+                evidence.quantity_candidates[segment].append(numbers[-1])
+            continue
 
         direct_common_label: str | None = None
 
@@ -807,8 +878,9 @@ def collect_block_evidence(block: MeterBlock) -> SegmentEvidence:
         if segment is None:
             continue
 
-        for candidate in derive_quantity_candidates(quantity, rate, amount):
-            evidence.quantity_candidates[segment].append(candidate)
+        if not evidence.has_direct_quantity_rows:
+            for candidate in derive_quantity_candidates(quantity, rate, amount):
+                evidence.quantity_candidates[segment].append(candidate)
         for candidate in derive_rate_candidates(quantity, rate, amount):
             evidence.component_rate_candidates[current_component][segment].append(candidate)
         previous_segment = segment
