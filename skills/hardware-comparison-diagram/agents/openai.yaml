@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hardware Comparison Diagram"
+  short_description: "Specify hardware comparison diagrams"
+  default_prompt: "Use hardware-comparison-diagram to specify a side-by-side comparison of physical hardware routes, layouts, modules, packages, or equipment architectures."

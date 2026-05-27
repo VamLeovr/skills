@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hardware Overview Diagram"
+  short_description: "Specify hardware overview diagrams"
+  default_prompt: "Use hardware-overview-diagram to specify a spatial overview, exploded view, or BOM-style diagram for a physical hardware system."

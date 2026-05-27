@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hardware Bottleneck Overlay"
+  short_description: "Specify hardware bottleneck overlays"
+  default_prompt: "Use hardware-bottleneck-overlay to mark power, heat, distance, latency, yield, cost, reliability, packaging, or manufacturability bottlenecks on a hardware diagram."

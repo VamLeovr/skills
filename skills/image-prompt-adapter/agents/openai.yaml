@@ -1,0 +1,4 @@
+interface:
+  display_name: "Image Prompt Adapter"
+  short_description: "Compose final image prompts"
+  default_prompt: "Use $image-prompt-adapter to convert a hardware diagram scene_spec and prompt_pack into a copy-pasteable final_prompt for manual image-model testing."

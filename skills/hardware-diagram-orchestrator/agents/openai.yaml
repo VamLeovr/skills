@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hardware Diagram Orchestrator"
+  short_description: "Route hardware diagram requests"
+  default_prompt: "Use hardware-diagram-orchestrator to choose the right hardware diagram type, view level, render mode, inset plan, bottleneck overlay, and expert skill for an entity-based hardware learning question."

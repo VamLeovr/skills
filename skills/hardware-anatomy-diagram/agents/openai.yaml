@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hardware Anatomy Diagram"
+  short_description: "Specify hardware anatomy diagrams"
+  default_prompt: "Use hardware-anatomy-diagram to specify a cutaway, exploded teardown, layered stack, or internal mechanism view for a hardware module."

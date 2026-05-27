@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hardware Physical Path Diagram"
+  short_description: "Specify physical path diagrams"
+  default_prompt: "Use hardware-physical-path-diagram to specify how light, electricity, heat, signal, gas, liquid, material, or force flows through real hardware components and boundaries."
