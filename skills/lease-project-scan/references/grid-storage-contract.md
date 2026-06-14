@@ -18,6 +18,8 @@ Required format:
 
 Before delivery, verify that every body citation such as `[F-002](#f-002)` or `[E-014](#e-014)` has a matching evidence heading such as `### F-002` or `### E-014` in the evidence index. Broken anchors are delivery-blocking defects. Do not rely on raw HTML anchors for evidence links because Obsidian may not resolve them consistently.
 
+`scripts/report_fusion.py` is the deterministic runner for this contract. It must emit `重点核验报告.md`, `modules/report_fusion/project_qa_checklist.md`, and `modules/report_fusion/project_qa_checklist.csv`, and it must keep Section 6.2, Section 10, QA links, report permissions, and evidence anchors stable.
+
 ## Required Sections
 
 ```text

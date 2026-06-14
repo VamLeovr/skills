@@ -43,6 +43,7 @@ _takeaway/YYYYMMDD-HHMM/
     grid_access/
     operator/
     external_power_bill/
+    report_fusion/
 ```
 
 Create module directories only when the module is dispatched or an external result is imported.
@@ -131,6 +132,14 @@ python3 scripts/ocr_execute.py --project <project_folder> --run <run_dir> --mode
 ```
 
 `ocr_execute.py` consumes `vision_jobs.jsonl`, writes image-layer or route-failure rows into `page_evidence_index.csv`, updates `read_completeness_matrix.csv`, refreshes `run_status.json`, and appends execution events to `processing_log.json`. Completed jobs may unlock `strong_claims_allowed`; failed jobs keep scoped report permissions and unfinished-job visibility.
+
+Deterministic report fusion is executable through `scripts/report_fusion.py` after module outputs are available:
+
+```bash
+python3 scripts/report_fusion.py --run <run_dir> --project-name <project_name>
+```
+
+`report_fusion.py` writes `重点核验报告.md`, `modules/report_fusion/project_qa_checklist.md`, and `modules/report_fusion/project_qa_checklist.csv`. It enforces report permissions, renders Section 6.2 as the narrow revenue table, writes Section 10 practical leasing-risk rows, and verifies that report citations use Obsidian-compatible heading anchors.
 
 Mandatory OCR/vision/page-image triggers apply even when the text layer succeeds:
 
