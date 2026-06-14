@@ -96,6 +96,13 @@ def load_revenue_rows(run_dir: Path) -> list[dict]:
     return rows
 
 
+def load_benchmark_rows(run_dir: Path) -> list[dict]:
+    payload = load_json(run_dir / "modules" / "policy" / "province_benchmark_data.json")
+    if not payload.get("same_province_xls_pdf_hit"):
+        return []
+    return payload.get("multi_source_revenue_comparison", [])
+
+
 def evidence_map(evidence_rows: list[dict]) -> dict[str, dict]:
     mapped = {}
     for index, row in enumerate(evidence_rows, start=1):
@@ -173,6 +180,18 @@ def revenue_table(rows: list[dict]) -> list[str]:
     return lines
 
 
+def benchmark_table(rows: list[dict]) -> list[str]:
+    lines = [
+        "| 参考来源 | 规模口径 | 总收益 | 收益结构 | 对本项目提示 | reference |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for row in rows:
+        lines.append(
+            f"| {row.get('source_label', '')} | {row.get('scale', '')} | {row.get('total_revenue', '')} | {row.get('revenue_structure', '')} | {row.get('project_hint', '')} | {ref_link(row.get('reference', ''))} |"
+        )
+    return lines
+
+
 def risk_rows(run_dir: Path, qa_rows: list[dict]) -> list[dict]:
     rows = load_csv(run_dir / "risk_register.csv")
     if rows:
@@ -217,6 +236,7 @@ def render_report(run_dir: Path, project_name: str) -> str:
     write_qa_artifacts(run_dir, qa_rows)
 
     revenue_rows = load_revenue_rows(run_dir)
+    benchmark_rows = load_benchmark_rows(run_dir)
     risks = risk_rows(run_dir, qa_rows)
     evidence = evidence_map(page_evidence_rows)
 
@@ -238,6 +258,19 @@ def render_report(run_dir: Path, project_name: str) -> str:
             "",
             "## 6. 收益模式与测算复核",
             "",
+        ]
+    )
+    if benchmark_rows:
+        lines.extend(
+            [
+                "### 6.1 多来源收益对照表（弱证据）",
+                "",
+                *benchmark_table(benchmark_rows),
+                "",
+            ]
+        )
+    lines.extend(
+        [
             "### 6.2 收益假设处理表",
             "",
             *revenue_table(revenue_rows),

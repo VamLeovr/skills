@@ -133,6 +133,15 @@ python3 scripts/ocr_execute.py --project <project_folder> --run <run_dir> --mode
 
 `ocr_execute.py` consumes `vision_jobs.jsonl`, writes image-layer or route-failure rows into `page_evidence_index.csv`, updates `read_completeness_matrix.csv`, refreshes `run_status.json`, and appends execution events to `processing_log.json`. Completed jobs may unlock `strong_claims_allowed`; failed jobs keep scoped report permissions and unfinished-job visibility.
 
+Grid-storage policy and benchmark runtime outputs are executable before report fusion:
+
+```bash
+python3 scripts/policy_runner.py --run <run_dir> --province <province>
+python3 scripts/benchmark_runner.py --run <run_dir> --province <province>
+```
+
+`policy_runner.py` structures official policy search results into `modules/policy/storage_policy_data.json`, `modules/policy/policy_source_index.csv`, and `modules/policy/storage_policy_scan.md`. `benchmark_runner.py` reads `references/grid-storage-quant-evidence.csv` by default and writes `modules/policy/province_benchmark_data.json`, `modules/policy/province_benchmark_rows.csv`, and `modules/policy/province_benchmark_reference.md`. In `standard`, when the same province has XLS benchmark and PDF/蒸馏稿 case-model evidence, report fusion must render the multi-source revenue comparison table.
+
 Deterministic report fusion is executable through `scripts/report_fusion.py` after module outputs are available:
 
 ```bash

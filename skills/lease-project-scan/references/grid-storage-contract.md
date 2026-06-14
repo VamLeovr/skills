@@ -251,6 +251,8 @@ If the operator gives floor commitments to multiple projects, flag 兜底承诺�
 
 This section comes from `policy`. In `standard` and `deep`, run current official-source search unless the user disables external search. Local research packs are hints only.
 
+Runtime outputs must include `modules/policy/storage_policy_data.json` and `modules/policy/policy_source_index.csv` when official policy scan results are available. `modules/policy/province_benchmark_data.json` is the runtime source for the multi-source revenue comparison table, and `same_province_xls_pdf_hit=true` makes the table mandatory in Section 6.1.
+
 Before writing this section for `grid_storage`, consult the distilled reference pack:
 
 | Mode | Reference-pack action |
