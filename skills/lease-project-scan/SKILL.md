@@ -142,6 +142,15 @@ python3 scripts/benchmark_runner.py --run <run_dir> --province <province>
 
 `policy_runner.py` structures official policy search results into `modules/policy/storage_policy_data.json`, `modules/policy/policy_source_index.csv`, and `modules/policy/storage_policy_scan.md`. `benchmark_runner.py` reads `references/grid-storage-quant-evidence.csv` by default and writes `modules/policy/province_benchmark_data.json`, `modules/policy/province_benchmark_rows.csv`, and `modules/policy/province_benchmark_reference.md`. In `standard`, when the same province has XLS benchmark and PDF/蒸馏稿 case-model evidence, report fusion must render the multi-source revenue comparison table.
 
+Runtime budget tracking is executable through `scripts/runtime_scheduler.py`:
+
+```bash
+python3 scripts/runtime_scheduler.py --run <run_dir> --mode standard --init
+python3 scripts/runtime_scheduler.py --run <run_dir> --module policy --status skipped_budget --duration-seconds 181 --partial-reason "<reason>"
+```
+
+`runtime_scheduler.py` records module budgets, durations, unfinished modules, and `partial_reasons` in `run_status.json`. A module ending as `failed`, `partial`, `skipped_budget`, or `blocked_by_missing_input` sets `report_stage_recommendation=partial_final` with a concrete reason.
+
 Deterministic report fusion is executable through `scripts/report_fusion.py` after module outputs are available:
 
 ```bash

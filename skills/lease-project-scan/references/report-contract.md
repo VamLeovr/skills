@@ -140,3 +140,12 @@ List concrete risk prompts and verification points. Keep generic PV observations
 ## 7. 补材料清单
 
 Only include materials that affect current judgment. Do not request 12-month power bills when source files or imported results already include them. Do not request readable credit reports when the source folder contains credit reports; when parsing is incomplete, name the missing structured output such as `征信债务余额表`, `或有负债明细`, or `逾期关注明细`.
+
+## PV regression lock
+
+The PV line is stable and should keep these boundaries during future grid-storage work:
+
+- Section 1 only shows files still unreadable after text extraction plus OCR/vision/page-image attempts, suspected duplicates, suspected mixed-project files, and imported bill grouping issues.
+- Section 5 keeps `外部电费结果导入`, `征信债务模块`, and `省级政策模块` as separate subsections with dispatch state, result status, and coverage.
+- `external_power_bill` imports existing bill-result files only; the project scan boundary is defined in `SKILL.md` and `external-power-bill-results.md`.
+- The `power-bill-router` integration remains an external upstream workflow whose outputs may be imported when already available.

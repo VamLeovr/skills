@@ -323,6 +323,48 @@ Minimum shape:
 
 When `same_province_xls_pdf_hit=true`, `report_fusion.py` must render `### 6.1 多来源收益对照表（弱证据）` with the narrow columns `参考来源 | 规模口径 | 总收益 | 收益结构 | 对本项目提示 | reference`.
 
+## run_status.json runtime_scheduler
+
+Generated and updated by `scripts/runtime_scheduler.py`.
+
+Minimum shape:
+
+```json
+{
+  "run_mode": "standard",
+  "report_stage_recommendation": "partial_final",
+  "partial_reasons": ["policy budget exhausted before official source scan completed"],
+  "runtime_scheduler": {
+    "status": "partial",
+    "mode": "standard",
+    "total_budget_seconds": 780,
+    "modules": {
+      "preflight": {
+        "budget_seconds": 180,
+        "duration_seconds": 12.5,
+        "status": "completed",
+        "partial_reason": ""
+      },
+      "policy": {
+        "budget_seconds": 180,
+        "duration_seconds": 181.0,
+        "status": "skipped_budget",
+        "partial_reason": "policy budget exhausted before official source scan completed"
+      }
+    },
+    "unfinished_modules": [
+      {
+        "module": "policy",
+        "status": "skipped_budget",
+        "partial_reason": "policy budget exhausted before official source scan completed"
+      }
+    ]
+  }
+}
+```
+
+Report fusion should surface `partial_reasons` when a module budget ends before its required output is available.
+
 Schema version / compatibility:
 
 | Missing field | Default |
