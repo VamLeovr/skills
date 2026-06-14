@@ -139,6 +139,30 @@ Minimum shape:
 }
 ```
 
+## page_text_cache.jsonl
+
+Generated before `page_candidates.jsonl`. It records deterministic per-page text probes used by the key-page planner.
+
+Minimum shape:
+
+```json
+{
+  "file_id": "FILE-001",
+  "source_file": "接入系统方案的意见.wps",
+  "file_name": "接入系统方案的意见.wps",
+  "document_role": "grid_access_opinion",
+  "page_no": 12,
+  "page_text_length": 86,
+  "page_text_excerpt": "接入系统方案 项目接入静游智慧光伏升压站。",
+  "critical_fields_found": ["升压站"],
+  "detected_entities": ["静游智慧光伏升压站"],
+  "source_hash": "sha256:...",
+  "text_layer_status": "succeeded"
+}
+```
+
+The cache is not a substitute for OCR. It gives `page_candidates.jsonl` deterministic inputs for TOC mapping, neighbor expansion, field-gap windows, and image-density routing.
+
 ## page_candidates.jsonl
 
 Generated before `vision_jobs.jsonl`. It records why a page or page range is selected.
@@ -158,9 +182,16 @@ Minimum shape:
   "priority": "P0",
   "score": 18,
   "route_hint": "quicklook_render_plus_apple_vision",
+  "fallback_routes": ["document_vision", "model_vision"],
+  "route_decision_reason": ["content_type:wps_mixed_layer"],
+  "content_type": "wps_mixed_layer",
   "budget_class": "standard_p0",
   "expansion_rule": "neighbors_then_attachment",
+  "expansion_round": 1,
+  "image_density_score": 0.0,
+  "blocking_fields": ["升压站", "送出线路"],
   "status": "queued",
+  "skip_reason": "",
   "legacy_candidate": false
 }
 ```
@@ -170,9 +201,12 @@ Deterministic Page Candidate Decision Table:
 | Rule | Contract |
 | :--- | :--- |
 | Candidate source order | `role_required_first_pages`, `blocking_field_keyword_hit`, `toc_target_section`, `image_dense_required_role`, `attachment_or_figure_page`, `signature_or_stamp_page`, `field_gap_expansion`, `regression_signal`. |
-| Dedup key | `file_id + page_no + normalized_target_fields`; merge reasons and keep highest score/priority. |
-| Tie-Break Rules | priority, score, source rank, blocking field count, document role rank, page number, source path. |
-| Page Caps By Mode | `quick_takeaway` hard cap 30, `standard` hard cap 120, `deep` runtime-driven. |
+| Inputs | `page_text_cache.jsonl`, file role, missing critical fields, TOC targets, image-density score, route registry. |
+| Expansion | Round 0 uses role-required first pages; round 1 uses TOC target pages with neighbor expansion; round 2 uses field-gap windows when blocking fields remain unresolved. |
+| Dedup key | `file_id + page_range + document_role`; merge reasons and keep highest score/priority. |
+| Tie-Break Rules | priority, score, document role rank, expansion round, page number, source path. |
+| Page Caps By Mode | `quick_takeaway` hard cap 30, `standard` hard cap 120, `deep` hard cap 300. |
+| Budget skips | Keep skipped candidates in `page_candidates.jsonl` with `status=skipped_budget` and `skip_reason=page_candidate_budget_exhausted`; do not emit `vision_jobs` for skipped candidates. |
 | Legacy compatibility | When `page_candidates.jsonl` is absent, promote old `vision_jobs.jsonl` rows with `legacy_candidate=true`. |
 
 ## vision_jobs.jsonl

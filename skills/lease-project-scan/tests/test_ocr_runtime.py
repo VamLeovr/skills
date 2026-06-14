@@ -34,6 +34,7 @@ REQUIRED_ARTIFACTS = {
     "read_completeness_matrix.meta.json",
     "vision_jobs.jsonl",
     "page_candidates.jsonl",
+    "page_text_cache.jsonl",
     "page_evidence_index.csv",
     "run_status.json",
     "processing_log.json",
@@ -282,6 +283,138 @@ class OcrRuntimeTest(unittest.TestCase):
             self.assertEqual(job["route_hint"], "quicklook_render_plus_apple_vision")
             self.assertIn("document_vision", job["fallback_routes"])
             self.assertIn("model_vision", job["fallback_routes"])
+
+    def test_key_page_planner_uses_toc_mapping_page_cache_and_neighbor_expansion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            registry_path = tmp_path / "registry.json"
+            project = tmp_path / "project"
+            run_dir = tmp_path / "run"
+            access_dir = project / "接入系统资料"
+            access_dir.mkdir(parents=True)
+            pages = [
+                "目录\n一、项目概况 3\n二、接入系统方案 12\n三、送出工程 13",
+                "空白页",
+                "项目概况\n建设规模100MW/200MWh。",
+                "一般说明",
+                "一般说明",
+                "一般说明",
+                "一般说明",
+                "一般说明",
+                "一般说明",
+                "一般说明",
+                "一般说明",
+                "接入系统方案\n项目接入静游智慧光伏升压站。",
+                "送出工程\n过渡期经静游智慧光伏~袁家村站220kV线路送出。",
+                "附件页",
+            ]
+            (access_dir / "接入系统方案的意见.wps").write_text("\f".join(pages), encoding="utf-8")
+            write_registry(registry_path)
+
+            result = run_script(
+                PREFLIGHT,
+                "--project",
+                str(project),
+                "--out",
+                str(run_dir),
+                "--mode",
+                "standard",
+                "--registry",
+                str(registry_path),
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            cache_rows = load_jsonl(run_dir / "page_text_cache.jsonl")
+            self.assertEqual(len(cache_rows), len(pages))
+            self.assertEqual(cache_rows[11]["page_no"], 12)
+            self.assertIn("静游智慧光伏升压站", cache_rows[11]["page_text_excerpt"])
+            self.assertIn("升压站", cache_rows[11]["critical_fields_found"])
+
+            candidates = load_jsonl(run_dir / "page_candidates.jsonl")
+            toc_candidates = [
+                row for row in candidates
+                if "toc_target_section" in row["candidate_reason"]
+            ]
+            self.assertTrue(toc_candidates)
+            toc_candidate = toc_candidates[0]
+            self.assertEqual(toc_candidate["page_no"], 12)
+            self.assertEqual(toc_candidate["page_range"], "11-13")
+            self.assertEqual(toc_candidate["expansion_rule"], "toc_neighbors")
+            self.assertEqual(toc_candidate["expansion_round"], 1)
+
+            jobs = load_jsonl(run_dir / "vision_jobs.jsonl")
+            self.assertTrue(any(job["page_range"] == "11-13" for job in jobs))
+            status = json.loads((run_dir / "run_status.json").read_text(encoding="utf-8"))
+            self.assertGreaterEqual(status["project_preflight"]["page_candidate_budget"]["queued"], 2)
+
+    def test_key_page_planner_adds_image_density_candidates_for_critical_images(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            registry_path = tmp_path / "registry.json"
+            project = tmp_path / "project"
+            run_dir = tmp_path / "run"
+            land_dir = project / "土地证照"
+            land_dir.mkdir(parents=True)
+            (land_dir / "不动产权证.jpg").write_bytes(b"\xff\xd8\xff" + b"\x00" * 2048)
+            write_registry(registry_path)
+
+            result = run_script(
+                PREFLIGHT,
+                "--project",
+                str(project),
+                "--out",
+                str(run_dir),
+                "--mode",
+                "standard",
+                "--registry",
+                str(registry_path),
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            candidates = load_jsonl(run_dir / "page_candidates.jsonl")
+            self.assertEqual(len(candidates), 1)
+            self.assertIn("image_dense_required_role", candidates[0]["candidate_reason"])
+            self.assertGreaterEqual(candidates[0]["image_density_score"], 0.7)
+
+    def test_key_page_planner_records_budget_skips_after_standard_cap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            registry_path = tmp_path / "registry.json"
+            project = tmp_path / "project"
+            run_dir = tmp_path / "run"
+            access_dir = project / "批量接入资料"
+            access_dir.mkdir(parents=True)
+            for index in range(125):
+                (access_dir / f"接入系统方案的意见-{index:03d}.wps").write_text(
+                    "接入系统方案的意见\n详见附件。\n",
+                    encoding="utf-8",
+                )
+            write_registry(registry_path)
+
+            result = run_script(
+                PREFLIGHT,
+                "--project",
+                str(project),
+                "--out",
+                str(run_dir),
+                "--mode",
+                "standard",
+                "--registry",
+                str(registry_path),
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            candidates = load_jsonl(run_dir / "page_candidates.jsonl")
+            queued = [row for row in candidates if row["status"] == "queued"]
+            skipped = [row for row in candidates if row["status"] == "skipped_budget"]
+            self.assertEqual(len(queued), 120)
+            self.assertEqual(len(skipped), 5)
+            self.assertEqual(skipped[0]["skip_reason"], "page_candidate_budget_exhausted")
+            jobs = load_jsonl(run_dir / "vision_jobs.jsonl")
+            self.assertEqual(len(jobs), 120)
+            status = json.loads((run_dir / "run_status.json").read_text(encoding="utf-8"))
+            self.assertEqual(status["project_preflight"]["page_candidate_budget"]["max_queued"], 120)
+            self.assertEqual(status["project_preflight"]["page_candidate_budget"]["skipped"], 5)
 
     def test_route_fallback_uses_document_vision_when_apple_vision_is_degraded(self):
         with tempfile.TemporaryDirectory() as tmp:
