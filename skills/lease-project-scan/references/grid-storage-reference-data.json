@@ -1,0 +1,357 @@
+{
+  "schema_version": 2,
+  "purpose": "Machine-readable weak-evidence reference pack for grid-side independent storage project scans.",
+  "evidence_level": "reference_only_or_needs_confirmation",
+  "sources": [
+    {
+      "source_id": "SRC-PDF-TRAINING",
+      "source_type": "pdf_training",
+      "path": "/Users/Shared/share/大储参考资料/0529-独立储能电站系统性培训-电子课件.pdf",
+      "sha256": "a4e7c2bfa5b7b6b0dadd0a385b72e2c7a18c5ffa40c64513a2bdcb9946796a5a",
+      "anchor_type": "page"
+    },
+    {
+      "source_id": "SRC-XLS-BENCHMARK",
+      "source_type": "xls_benchmark",
+      "path": "/Users/Shared/share/大储参考资料/各省独立储能收益汇总表2026.5.17.xls",
+      "sha256": "faa59f4fd2ec515b9db8b9f94f774180296cb977ea8ff665f7033c019bf87734",
+      "anchor_type": "sheet_row_column"
+    }
+  ],
+  "runtime_contract": {
+    "quick_takeaway": "Use grid-storage-reference-pack.md plus quick dictionaries and province labels.",
+    "standard": "Use reference-pack entry file, domain reference, province card, v2 quant evidence, machine-readable data, multi-source revenue comparison when available, and official policy scan.",
+    "deep": "Use all reference-pack files and trace conflicted numbers to original PDF page or XLS row/column."
+  },
+  "reference_files": [
+    "grid-storage-reference-pack.md",
+    "grid-storage-domain-reference.md",
+    "grid-storage-regional-practice-reference.md",
+    "grid-storage-quant-evidence.csv",
+    "grid-storage-reference-data.json",
+    "grid-storage-province-revenue-structure.md",
+    "grid-storage-evidence-audit.md"
+  ],
+  "uncovered_or_low_coverage": {
+    "上海": {
+      "coverage_status": "no reusable benchmark card in current PDF/XLS source pack",
+      "use_rule": "Use the general framework only; rely on official Shanghai policy, project feasibility report, operation agreement, settlement rules, and project price data.",
+      "must_check": [
+        "capacity_payment",
+        "charge_discharge_settlement",
+        "per_kwh_reward_or_subsidy",
+        "guaranteed_calls",
+        "operator_floor_interaction"
+      ]
+    }
+  },
+  "province_benchmarks": {
+    "吉林": {
+      "annual_revenue": "2800",
+      "irr": "8.1",
+      "static_payback_years": "8.5",
+      "capacity_fee": "800",
+      "spot_spread_yuan_per_mwh": "250",
+      "spot_revenue": "500",
+      "primary_frequency": "NA",
+      "secondary_frequency": "1500",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利 + 辅助服务市场 + 容量补偿费用"
+    },
+    "四川": {
+      "annual_revenue": "3340",
+      "irr": "10.38",
+      "static_payback_years": "7.2",
+      "capacity_fee": "0",
+      "spot_spread_yuan_per_mwh": "220",
+      "spot_revenue": "1150",
+      "primary_frequency": "NA",
+      "secondary_frequency": "100",
+      "peak_shaving": "2090",
+      "main_revenue_model_text": "调峰补偿+电价差套利+辅助服务市场"
+    },
+    "宁夏": {
+      "annual_revenue": "2301",
+      "irr": "6.51",
+      "static_payback_years": "9.81",
+      "capacity_fee": "742",
+      "spot_spread_yuan_per_mwh": "260",
+      "spot_revenue": "1359",
+      "primary_frequency": "NA",
+      "secondary_frequency": "200",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利 + 辅助服务市场 + 容量补偿费用"
+    },
+    "安徽": {
+      "annual_revenue": "2768",
+      "irr": "7.9",
+      "static_payback_years": "8.65",
+      "capacity_fee": "0",
+      "spot_spread_yuan_per_mwh": "300",
+      "spot_revenue": "1568",
+      "primary_frequency": "NA",
+      "secondary_frequency": "1200",
+      "peak_shaving": "0",
+      "main_revenue_model_text": "现货电价差套利+辅助服务市场+容量电价"
+    },
+    "山东": {
+      "annual_revenue": "2929",
+      "irr": "8.35",
+      "static_payback_years": "8.09",
+      "capacity_fee": "500",
+      "spot_spread_yuan_per_mwh": "350",
+      "spot_revenue": "1829",
+      "primary_frequency": "NA",
+      "secondary_frequency": "600",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利+辅助服务市场+容量补偿"
+    },
+    "山西": {
+      "annual_revenue": "4284",
+      "irr": "16.69",
+      "static_payback_years": "5.2",
+      "capacity_fee": "0",
+      "spot_spread_yuan_per_mwh": "300",
+      "spot_revenue": "784",
+      "primary_frequency": "1500",
+      "secondary_frequency": "2000",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利+辅助服务市场"
+    },
+    "广东": {
+      "annual_revenue": "4700",
+      "irr": "18.45",
+      "static_payback_years": "4.8",
+      "capacity_fee": "900",
+      "spot_spread_yuan_per_mwh": "200",
+      "spot_revenue": "0",
+      "primary_frequency": "NA",
+      "secondary_frequency": "3800",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利+辅助服务市场+容量补偿"
+    },
+    "广西": {
+      "annual_revenue": "2611",
+      "irr": "7.58",
+      "static_payback_years": "8.98",
+      "capacity_fee": "0",
+      "spot_spread_yuan_per_mwh": "270",
+      "spot_revenue": "1411",
+      "primary_frequency": "NA",
+      "secondary_frequency": "1200",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利+辅助服务市场"
+    },
+    "江西": {
+      "annual_revenue": "3559",
+      "irr": "11.48",
+      "static_payback_years": "6.71",
+      "capacity_fee": "0",
+      "spot_spread_yuan_per_mwh": "260",
+      "spot_revenue": "1359",
+      "primary_frequency": "NA",
+      "secondary_frequency": "2200",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "辅助服务市场+现货套利"
+    },
+    "河北": {
+      "annual_revenue": "2910",
+      "irr": "8.22",
+      "static_payback_years": "8.15",
+      "capacity_fee": "742",
+      "spot_spread_yuan_per_mwh": "300",
+      "spot_revenue": "1568",
+      "primary_frequency": "NA",
+      "secondary_frequency": "600",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利 + 辅助服务市场 + 容量补偿费用"
+    },
+    "河南": {
+      "annual_revenue": "2671",
+      "irr": "8.05",
+      "static_payback_years": "8.65",
+      "capacity_fee": "742",
+      "spot_spread_yuan_per_mwh": "350",
+      "spot_revenue": "1829",
+      "primary_frequency": "NA",
+      "secondary_frequency": "100",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利+辅助服务市场+容量补偿费用"
+    },
+    "浙江": {
+      "annual_revenue": "3639",
+      "irr": "12.26",
+      "static_payback_years": "6.4",
+      "capacity_fee": "810",
+      "spot_spread_yuan_per_mwh": "350",
+      "spot_revenue": "1829",
+      "primary_frequency": "NA",
+      "secondary_frequency": "1000",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利+辅助服务市场+容量补偿"
+    },
+    "甘肃": {
+      "annual_revenue": "2959",
+      "irr": "8.55",
+      "static_payback_years": "8",
+      "capacity_fee": "748",
+      "spot_spread_yuan_per_mwh": "270",
+      "spot_revenue": "1411",
+      "primary_frequency": "NA",
+      "secondary_frequency": "800",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利 + 辅助服务市场 + 容量补偿费用"
+    },
+    "福建": {
+      "annual_revenue": "2500",
+      "irr": "6.8",
+      "static_payback_years": "8.91",
+      "capacity_fee": "0",
+      "spot_spread_yuan_per_mwh": "250",
+      "spot_revenue": "1200",
+      "primary_frequency": "200",
+      "secondary_frequency": "500",
+      "peak_shaving": "500",
+      "main_revenue_model_text": "现货电价差套利+辅助服务市场"
+    },
+    "蒙东": {
+      "annual_revenue": "3531",
+      "irr": "11.59",
+      "static_payback_years": "6.7",
+      "capacity_fee": "1463",
+      "spot_spread_yuan_per_mwh": "300",
+      "spot_revenue": "1568",
+      "primary_frequency": "NA",
+      "secondary_frequency": "500",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利 + 辅助服务市场 + 容量补偿费用"
+    },
+    "蒙西": {
+      "annual_revenue": "3874",
+      "irr": "14.3",
+      "static_payback_years": "5.8",
+      "capacity_fee": "1463",
+      "spot_spread_yuan_per_mwh": "270",
+      "spot_revenue": "1411",
+      "primary_frequency": "NA",
+      "secondary_frequency": "1000",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利 + 辅助服务市场 + 容量补偿费用"
+    },
+    "辽宁": {
+      "annual_revenue": "3300",
+      "irr": "10.13",
+      "static_payback_years": "7.1",
+      "capacity_fee": "800",
+      "spot_spread_yuan_per_mwh": "270",
+      "spot_revenue": "1500",
+      "primary_frequency": "NA",
+      "secondary_frequency": "1000",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利 + 辅助服务市场 + 容量补偿费用"
+    },
+    "陕西": {
+      "annual_revenue": "2665",
+      "irr": "7.98",
+      "static_payback_years": "8.78",
+      "capacity_fee": "0",
+      "spot_spread_yuan_per_mwh": "250",
+      "spot_revenue": "585",
+      "primary_frequency": "NA",
+      "secondary_frequency": "100",
+      "peak_shaving": "1980",
+      "main_revenue_model_text": "调峰补偿+电价差套利+辅助服务市场+容量租赁"
+    },
+    "黑龙江": {
+      "annual_revenue": "3106",
+      "irr": "9.53",
+      "static_payback_years": "7.5",
+      "capacity_fee": "800",
+      "spot_spread_yuan_per_mwh": "250",
+      "spot_revenue": "1306",
+      "primary_frequency": "NA",
+      "secondary_frequency": "1000",
+      "peak_shaving": "NA",
+      "main_revenue_model_text": "现货套利 + 辅助服务市场 + 容量补偿费用"
+    }
+  },
+  "multi_source_revenue_comparisons": {
+    "山西": [
+      {
+        "参考来源": "XLS benchmark",
+        "口径类型": "xls_province_benchmark",
+        "规模口径": "100MW/200MWh",
+        "总收益": "4284 万元/年",
+        "收益结构": "现货套利、一次调频、二次调频",
+        "关键假设": "EPC 0.9元/Wh；系统效率 0.88；省份横向 benchmark。",
+        "使用方式": "判断山西 benchmark 收益主轴和相对水平。",
+        "证据索引": "Sheet1 row 4 column 山西",
+        "source_conflict": true
+      },
+      {
+        "参考来源": "PDF 山西案例",
+        "口径类型": "pdf_training_case_model",
+        "规模口径": "100MW/200MWh",
+        "总收益": "4978 万元/年",
+        "收益结构": "现货套利 1788 万、一次调频 367 万、二次调频 2194 万、其他辅助 128 万、容量补偿 600 万",
+        "关键假设": "培训课件山西案例；需以官方规则和节点 15min 电价回测校准。",
+        "使用方式": "补充同省案例收益拆分，提示调频和容量补偿核验重点。",
+        "证据索引": "page 70",
+        "source_conflict": true
+      },
+      {
+        "参考来源": "PDF 市场信号",
+        "口径类型": "pdf_market_signal",
+        "规模口径": "2h 储能/省份观察",
+        "总收益": "NA",
+        "收益结构": "价差 0.4-0.5 元/kWh，2025 Q3 2h 储能均价差信号 401.32 元/MWh",
+        "关键假设": "市场观察值，不等同于项目节点价格。",
+        "使用方式": "指导索取节点 15min 价格和运营策略回测。",
+        "证据索引": "page 35 / page 67",
+        "source_conflict": false
+      }
+    ]
+  },
+  "controlled_vocabulary": {
+    "source_type": [
+      "derived_from_source",
+      "distilled_reference",
+      "official_policy",
+      "pdf_training",
+      "project_file",
+      "xls_benchmark"
+    ],
+    "evidence_domain": [
+      "development_framework",
+      "market_signal",
+      "official_policy_rule",
+      "operator_finance",
+      "policy_transition",
+      "project_feasibility",
+      "province_practice",
+      "technical_performance"
+    ],
+    "evidence_status": [
+      "benchmark_model",
+      "market_observation",
+      "needs_policy_scan_confirmation",
+      "needs_project_material_confirmation",
+      "official_confirmed",
+      "policy_pointer",
+      "project_file_claim",
+      "reference_only",
+      "training_case_model"
+    ],
+    "project_scan_use": [
+      "multi_source_revenue_comparison",
+      "node_price_backtest",
+      "official_policy_calibration",
+      "operator_due_diligence",
+      "policy_scan_direction",
+      "revenue_structure",
+      "shared_facility_risk_prompt",
+      "stale_feasibility_check",
+      "technical_sensitivity"
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lease Project Scan"
+  short_description: "Scan PV and grid storage leasing folders"
+  default_prompt: "Use $lease-project-scan to scan this already-unzipped PV or grid storage project folder and produce a Chinese takeaway report."
