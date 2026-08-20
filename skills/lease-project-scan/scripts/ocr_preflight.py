@@ -94,12 +94,6 @@ FIELD_PATTERNS = {
 
 MIXED_HINTS = ["详见附件", "见附图", "如下图", "扫描件", "盖章", "附件页", "取得批复", "已取得意见"]
 
-PAGE_CANDIDATE_CAP = {
-    "quick_takeaway": 30,
-    "standard": 120,
-    "deep": 300,
-}
-
 ROUTE_MATRIX = {
     ("wps_mixed_layer", "grid_access_opinion"): (
         "quicklook_render_plus_apple_vision",
@@ -176,12 +170,6 @@ def estimate_page_count(path: Path, text: str) -> int:
     return 1
 
 
-def split_pages(text: str) -> list[str]:
-    if "\f" in text:
-        return text.split("\f")
-    return [text]
-
-
 def classify_file(path: Path, text: str) -> tuple[str, list[str]]:
     haystack = f"{path.name} {' '.join(path.parts)} {text[:2000]}"
     for doc_class, keywords, expected in CLASS_RULES:
@@ -201,60 +189,6 @@ def detect_fields(text: str) -> tuple[list[str], list[str]]:
                 entities.extend(matches[:5])
                 break
     return sorted(set(found_fields)), sorted(set(entities))
-
-
-def page_range_around(page_no: int, page_count: int, radius: int = 1) -> str:
-    start = max(1, page_no - radius)
-    end = min(page_count, page_no + radius)
-    return f"{start}-{end}"
-
-
-def image_density_score(path: Path, text: str, text_status: str, embedded_count: int, doc_class: str) -> float:
-    suffix = path.suffix.lower()
-    if suffix in IMAGE_EXTENSIONS:
-        return 1.0
-    if doc_class == "ordinary":
-        return 0.0
-    if embedded_count and len(text.strip()) < 500:
-        return 0.8
-    if text_status in {"empty", "partial"} and suffix in MIXED_EXTENSIONS:
-        return 0.75
-    return 0.0
-
-
-def toc_targets(pages: list[str], page_count: int, doc_class: str) -> list[dict]:
-    target_keywords = {
-        "grid_access_opinion": ["接入系统方案", "接入系统", "送出工程", "送出线路", "外送线路", "一次接线图"],
-        "model": ["收益测算", "经济评价", "盈利模式", "财务评价"],
-        "contract": ["费用", "结算", "兜底", "差额补足"],
-        "compliance_pack": ["备案", "纳规", "用地", "消防", "自然资源"],
-    }.get(doc_class, [])
-    if not target_keywords:
-        return []
-    targets = []
-    for toc_page_no, page_text in enumerate(pages[: min(3, len(pages))], start=1):
-        if "目录" not in page_text and not any(keyword in page_text for keyword in target_keywords):
-            continue
-        for line in page_text.splitlines():
-            matched_keyword = next((keyword for keyword in target_keywords if keyword in line), "")
-            if not matched_keyword:
-                continue
-            numbers = re.findall(r"(?<!\d)(\d{1,3})(?!\d)", line)
-            if not numbers:
-                continue
-            page_no = int(numbers[-1])
-            if 1 <= page_no <= page_count:
-                targets.append(
-                    {
-                        "page_no": page_no,
-                        "toc_page_no": toc_page_no,
-                        "section_title": matched_keyword,
-                    }
-                )
-    deduped = {}
-    for target in targets:
-        deduped[(target["page_no"], target["section_title"])] = target
-    return list(deduped.values())
 
 
 def missing_fields(expected: list[str], found: list[str]) -> list[str]:
@@ -407,13 +341,7 @@ def select_route(content_type: str, doc_class: str, registry: dict) -> tuple[str
     return "blocked_no_route", [], reasons
 
 
-def candidate_reasons(
-    doc_class: str,
-    found: list[str],
-    missing: list[str],
-    text: str,
-    density_score: float = 0.0,
-) -> list[str]:
+def candidate_reasons(doc_class: str, found: list[str], missing: list[str], text: str) -> list[str]:
     reasons = []
     if doc_class in {"grid_access_opinion", "compliance_pack", "certificate_bundle", "credit_report", "contract", "model"}:
         reasons.append("role_required_first_pages")
@@ -421,10 +349,10 @@ def candidate_reasons(
         reasons.append("field_gap_expansion")
     if any(field in found for field in ["升压站", "送出线路"]) or any(signal in text for signal in ["光伏升压站", "送出线路", "外送线路", "汇集站"]):
         reasons.append("shared_facility_signal")
+    if "目录" in text:
+        reasons.append("toc_target_section")
     if any(hint in text for hint in MIXED_HINTS):
         reasons.append("attachment_or_figure_page")
-    if density_score >= 0.7:
-        reasons.append("image_dense_required_role")
     return reasons or ["image_dense_required_role"]
 
 
@@ -440,111 +368,11 @@ def candidate_score(reasons: list[str], found: list[str], doc_class: str) -> int
         score += 4
     if "attachment_or_figure_page" in reasons:
         score += 4
-    if "image_dense_required_role" in reasons:
-        score += 4
     if found:
         score += 5
     if doc_class == "grid_access_opinion":
         score += 3
     return score
-
-
-def make_candidate(
-    *,
-    file_id: str,
-    source_file: str,
-    doc_class: str,
-    page_no: int,
-    page_range: str,
-    reasons: list[str],
-    target_fields: list[str],
-    found: list[str],
-    route_hint: str,
-    fallback_routes: list[str],
-    route_reasons: list[str],
-    content_type: str,
-    mode: str,
-    expansion_rule: str,
-    expansion_round: int,
-    image_score: float,
-    blocking_fields: list[str],
-) -> dict:
-    score = candidate_score(sorted(set(reasons)), found, doc_class)
-    priority = priority_for(score, doc_class)
-    return {
-        "candidate_id": "",
-        "file_id": file_id,
-        "source_file": source_file,
-        "document_role": doc_class,
-        "page_no": page_no,
-        "page_range": page_range,
-        "candidate_reason": sorted(set(reasons)),
-        "target_fields": target_fields,
-        "priority": priority,
-        "score": score,
-        "route_hint": route_hint,
-        "fallback_routes": fallback_routes,
-        "route_decision_reason": route_reasons,
-        "content_type": content_type,
-        "budget_class": f"{mode.lower()}_{priority.lower()}",
-        "expansion_rule": expansion_rule,
-        "expansion_round": expansion_round,
-        "image_density_score": image_score,
-        "blocking_fields": blocking_fields,
-        "status": "queued",
-        "skip_reason": "",
-        "legacy_candidate": False,
-    }
-
-
-def merge_candidate(existing: list[dict], candidate: dict) -> None:
-    for row in existing:
-        if (
-            row["file_id"] == candidate["file_id"]
-            and row["page_range"] == candidate["page_range"]
-            and row["document_role"] == candidate["document_role"]
-        ):
-            row["candidate_reason"] = sorted(set(row["candidate_reason"]) | set(candidate["candidate_reason"]))
-            row["target_fields"] = sorted(set(row["target_fields"]) | set(candidate["target_fields"]))
-            row["blocking_fields"] = sorted(set(row["blocking_fields"]) | set(candidate["blocking_fields"]))
-            row["score"] = max(row["score"], candidate["score"])
-            row["priority"] = priority_for(row["score"], row["document_role"])
-            row["expansion_round"] = min(row["expansion_round"], candidate["expansion_round"])
-            row["image_density_score"] = max(row.get("image_density_score", 0.0), candidate.get("image_density_score", 0.0))
-            return
-    existing.append(candidate)
-
-
-def sort_candidates(candidates: list[dict]) -> list[dict]:
-    return sorted(
-        candidates,
-        key=lambda item: (
-            {"P0": 0, "P1": 1, "P2": 2, "P3": 3}.get(item["priority"], 9),
-            -item["score"],
-            DOC_ROLE_RANK.get(item["document_role"], 99),
-            item["expansion_round"],
-            item["page_no"] or 999999,
-            item["source_file"],
-        ),
-    )
-
-
-def apply_candidate_budget(candidates: list[dict], mode: str) -> tuple[list[dict], dict]:
-    max_queued = PAGE_CANDIDATE_CAP[mode]
-    ordered = sort_candidates(candidates)
-    queued = 0
-    skipped = 0
-    for index, candidate in enumerate(ordered, start=1):
-        candidate["candidate_id"] = f"PC-{index:03d}"
-        if queued < max_queued:
-            candidate["status"] = "queued"
-            candidate["skip_reason"] = ""
-            queued += 1
-        else:
-            candidate["status"] = "skipped_budget"
-            candidate["skip_reason"] = "page_candidate_budget_exhausted"
-            skipped += 1
-    return ordered, {"max_queued": max_queued, "queued": queued, "skipped": skipped}
 
 
 def priority_for(score: int, doc_class: str) -> str:
@@ -642,7 +470,6 @@ def main() -> int:
     candidates = []
     jobs = []
     evidence_rows = []
-    page_cache_rows = []
     partial_files = 0
 
     files = [p for p in sorted(args.project.rglob("*")) if p.is_file()]
@@ -651,40 +478,16 @@ def main() -> int:
         rel_path = str(path.relative_to(args.project))
         text, text_status = read_probe_text(path)
         page_count = estimate_page_count(path, text)
-        pages = split_pages(text)
-        if len(pages) < page_count:
-            pages.extend([""] * (page_count - len(pages)))
-        page_count = max(page_count, len(pages))
         doc_class, expected = classify_file(path, text)
         found, entities = detect_fields(text)
         missing = missing_fields(expected, found)
         mixed = has_mixed_suspicion(path, doc_class, text, missing)
         page_status, completeness, guard = page_status_and_completeness(mixed, found, missing)
         embedded_count = 1 if mixed and path.suffix.lower() in {".wps", ".doc", ".docx", ".pdf"} else 0
-        density_score = image_density_score(path, text, text_status, embedded_count, doc_class)
         modules = required_modules_for(doc_class)
         report_permission = report_permission_for(completeness, guard, found)
         if completeness == "partial":
             partial_files += 1
-        file_hash = sha256_file(path)
-
-        for page_no, page_text in enumerate(pages[:page_count], start=1):
-            page_found, page_entities = detect_fields(page_text)
-            page_cache_rows.append(
-                {
-                    "file_id": file_id,
-                    "source_file": rel_path,
-                    "file_name": path.name,
-                    "document_role": doc_class,
-                    "page_no": page_no,
-                    "page_text_length": len(page_text),
-                    "page_text_excerpt": page_text[:240].replace("\n", " "),
-                    "critical_fields_found": page_found,
-                    "detected_entities": page_entities,
-                    "source_hash": file_hash,
-                    "text_layer_status": text_status,
-                }
-            )
 
         row = {
             "file_id": file_id,
@@ -694,7 +497,7 @@ def main() -> int:
             "parent_folder": path.parent.name,
             "size_bytes": path.stat().st_size,
             "modified_at": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-            "sha256": file_hash,
+            "sha256": sha256_file(path),
             "page_count": page_count,
             "embedded_image_count": embedded_count,
             "text_layer_status": text_status,
@@ -716,84 +519,51 @@ def main() -> int:
         if mixed and doc_class != "ordinary":
             content_type = content_type_for(path, doc_class, mixed)
             route_hint, fallback_routes, route_reasons = select_route(content_type, doc_class, registry)
-            first_reasons = candidate_reasons(doc_class, found, missing, text, density_score)
-            merge_candidate(
-                candidates,
-                make_candidate(
-                    file_id=file_id,
-                    source_file=rel_path,
-                    doc_class=doc_class,
-                    page_no=1,
-                    page_range=f"1-{min(page_count, 5)}",
-                    reasons=first_reasons,
-                    target_fields=expected,
-                    found=found,
-                    route_hint=route_hint,
-                    fallback_routes=fallback_routes,
-                    route_reasons=route_reasons,
-                    content_type=content_type,
-                    mode=args.mode,
-                    expansion_rule="role_required_first_pages",
-                    expansion_round=0,
-                    image_score=density_score,
-                    blocking_fields=missing,
-                ),
+            reasons = candidate_reasons(doc_class, found, missing, text)
+            score = candidate_score(reasons, found, doc_class)
+            priority = priority_for(score, doc_class)
+            candidate = {
+                "candidate_id": f"PC-{len(candidates) + 1:03d}",
+                "file_id": file_id,
+                "source_file": rel_path,
+                "document_role": doc_class,
+                "page_no": 1,
+                "page_range": f"1-{min(page_count, 5)}",
+                "candidate_reason": reasons,
+                "target_fields": expected,
+                "priority": priority,
+                "score": score,
+                "route_hint": route_hint,
+                "budget_class": f"{args.mode.lower()}_{priority.lower()}",
+                "expansion_rule": "neighbors_then_attachment" if doc_class == "grid_access_opinion" else "role_recipe",
+                "expansion_round": 0,
+                "status": "queued",
+                "legacy_candidate": False,
+            }
+            candidates.append(candidate)
+            jobs.append(
+                {
+                    "job_id": f"VISION-{len(jobs) + 1:03d}",
+                    "file_id": file_id,
+                    "source_file": rel_path,
+                    "page_range": candidate["page_range"],
+                    "trigger": doc_class,
+                    "priority": priority,
+                    "status": "blocked_no_route" if route_hint == "blocked_no_route" else "pending",
+                    "expected_fields": expected,
+                    "page_candidates": [candidate["candidate_id"]],
+                    "content_type": content_type,
+                    "document_role": doc_class,
+                    "route_hint": route_hint,
+                    "fallback_routes": fallback_routes,
+                    "route_decision_reason": route_reasons,
+                    "business_question": "确认接入升压站和送出线路" if doc_class == "grid_access_opinion" else "结构化关键图像层字段",
+                    "blocking_fields": missing,
+                    "completion_rule": "all_blocking_fields_found_or_routes_exhausted",
+                    "result_pointer": "",
+                    "error": "",
+                }
             )
-            for target in toc_targets(pages, page_count, doc_class):
-                target_text = pages[target["page_no"] - 1] if target["page_no"] <= len(pages) else ""
-                target_found, _ = detect_fields(target_text)
-                reasons = ["toc_target_section", f"toc_section:{target['section_title']}"]
-                if missing:
-                    reasons.append("field_gap_expansion")
-                merge_candidate(
-                    candidates,
-                    make_candidate(
-                        file_id=file_id,
-                        source_file=rel_path,
-                        doc_class=doc_class,
-                        page_no=target["page_no"],
-                        page_range=page_range_around(target["page_no"], page_count),
-                        reasons=reasons,
-                        target_fields=expected,
-                        found=target_found,
-                        route_hint=route_hint,
-                        fallback_routes=fallback_routes,
-                        route_reasons=route_reasons,
-                        content_type=content_type,
-                        mode=args.mode,
-                        expansion_rule="toc_neighbors",
-                        expansion_round=1,
-                        image_score=density_score,
-                        blocking_fields=missing,
-                    ),
-                )
-            if missing and page_count > 5:
-                expansion_start = min(6, page_count)
-                expansion_end = min(page_count, expansion_start + 4)
-                expansion_text = "\n".join(pages[expansion_start - 1 : expansion_end])
-                expansion_found, _ = detect_fields(expansion_text)
-                merge_candidate(
-                    candidates,
-                    make_candidate(
-                        file_id=file_id,
-                        source_file=rel_path,
-                        doc_class=doc_class,
-                        page_no=expansion_start,
-                        page_range=f"{expansion_start}-{expansion_end}",
-                        reasons=["field_gap_expansion", "second_round_window"],
-                        target_fields=expected,
-                        found=expansion_found,
-                        route_hint=route_hint,
-                        fallback_routes=fallback_routes,
-                        route_reasons=route_reasons,
-                        content_type=content_type,
-                        mode=args.mode,
-                        expansion_rule="field_gap_second_round",
-                        expansion_round=2,
-                        image_score=density_score,
-                        blocking_fields=missing,
-                    ),
-                )
 
         if found or entities:
             evidence_rows.append(
@@ -812,36 +582,6 @@ def main() -> int:
                     "producer": "ocr_preflight",
                 }
             )
-
-    candidates, candidate_budget = apply_candidate_budget(candidates, args.mode)
-    for candidate in candidates:
-        if candidate["status"] != "queued":
-            continue
-        jobs.append(
-            {
-                "job_id": f"VISION-{len(jobs) + 1:03d}",
-                "file_id": candidate["file_id"],
-                "source_file": candidate["source_file"],
-                "page_range": candidate["page_range"],
-                "trigger": candidate["document_role"],
-                "priority": candidate["priority"],
-                "status": "blocked_no_route" if candidate["route_hint"] == "blocked_no_route" else "pending",
-                "expected_fields": candidate["target_fields"],
-                "page_candidates": [candidate["candidate_id"]],
-                "content_type": candidate["content_type"],
-                "document_role": candidate["document_role"],
-                "route_hint": candidate["route_hint"],
-                "fallback_routes": candidate["fallback_routes"],
-                "route_decision_reason": candidate["route_decision_reason"],
-                "business_question": "确认接入升压站和送出线路"
-                if candidate["document_role"] == "grid_access_opinion"
-                else "结构化关键图像层字段",
-                "blocking_fields": candidate["blocking_fields"],
-                "completion_rule": "all_blocking_fields_found_or_routes_exhausted",
-                "result_pointer": "",
-                "error": "",
-            }
-        )
 
     with (args.out / "file_index.jsonl").open("w", encoding="utf-8") as handle:
         handle.write(
@@ -884,26 +624,6 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    with (args.out / "page_text_cache.jsonl").open("w", encoding="utf-8") as handle:
-        handle.write(
-            json.dumps(
-                {
-                    "artifact_meta": {
-                        "artifact_name": "page_text_cache.jsonl",
-                        "schema_version": "1.0",
-                        "generated_at": utc_now(),
-                        "source_hash": source_hash_for(files),
-                        "generator": "ocr_preflight.py",
-                    }
-                },
-                ensure_ascii=False,
-                sort_keys=True,
-            )
-            + "\n"
-        )
-        for row in page_cache_rows:
-            handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
-
     with (args.out / "page_candidates.jsonl").open("w", encoding="utf-8") as handle:
         handle.write(
             json.dumps(
@@ -921,7 +641,16 @@ def main() -> int:
             )
             + "\n"
         )
-        for candidate in candidates:
+        for candidate in sorted(
+            candidates,
+            key=lambda item: (
+                {"P0": 0, "P1": 1, "P2": 2, "P3": 3}.get(item["priority"], 9),
+                -item["score"],
+                DOC_ROLE_RANK.get(item["document_role"], 99),
+                item["page_no"] or 999999,
+                item["source_file"],
+            ),
+        ):
             handle.write(json.dumps(candidate, ensure_ascii=False, sort_keys=True) + "\n")
 
     with (args.out / "vision_jobs.jsonl").open("w", encoding="utf-8") as handle:
@@ -942,7 +671,6 @@ def main() -> int:
             "files_indexed": len(file_rows),
             "vision_jobs": len(jobs),
             "page_candidates": len(candidates),
-            "page_candidate_budget": candidate_budget,
             "partial_files": partial_files,
         }
     )
@@ -965,8 +693,6 @@ def main() -> int:
             "budget_seconds": {"quick_takeaway": 60, "standard": 180, "deep": 300}[args.mode],
             "files_indexed": len(file_rows),
             "vision_jobs": len(jobs),
-            "page_candidates": len(candidates),
-            "page_candidate_budget": candidate_budget,
             "partial_files": partial_files,
         },
         "unfinished_jobs": [job for job in jobs if job["status"] != "completed"],

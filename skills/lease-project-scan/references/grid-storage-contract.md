@@ -18,8 +18,6 @@ Required format:
 
 Before delivery, verify that every body citation such as `[F-002](#f-002)` or `[E-014](#e-014)` has a matching evidence heading such as `### F-002` or `### E-014` in the evidence index. Broken anchors are delivery-blocking defects. Do not rely on raw HTML anchors for evidence links because Obsidian may not resolve them consistently.
 
-`scripts/report_fusion.py` is the deterministic runner for this contract. It must emit `重点核验报告.md`, `modules/report_fusion/project_qa_checklist.md`, and `modules/report_fusion/project_qa_checklist.csv`, and it must keep Section 6.2, Section 10, QA links, report permissions, and evidence anchors stable.
-
 ## Required Sections
 
 ```text
@@ -53,7 +51,7 @@ Only list files still unreadable after text extraction plus OCR/vision/page-imag
 
 Apply the **Layer-aware Read Completeness Gate** from the main skill before writing this section. The report must use `read_completeness_matrix.csv` and `page_evidence_index.csv` to distinguish text-layer success from full-file completion.
 
-Also consume `page_text_cache.jsonl`, `page_candidates.jsonl`, `vision_jobs.jsonl`, and `run_status.json.report_permissions`. Candidate selection follows the Deterministic Page Candidate Decision Table: `role_required_first_pages`, `blocking_field_keyword_hit`, `toc_target_section`, `image_dense_required_role`, `field_gap_expansion`, page-cache inputs, TOC neighbor expansion, second-round field-gap windows, Dedup key, Tie-Break Rules, Page Caps By Mode, and `skipped_budget` records. OCR route precedence must preserve `quicklook_render_plus_apple_vision`, `document_vision`, `model_vision`, `blocked_no_route`, `schema_version`, `source_hash`, `legacy_candidate=true`, and stale artifact handling from `references/schemas.md`.
+Also consume `page_candidates.jsonl`, `vision_jobs.jsonl`, and `run_status.json.report_permissions`. Candidate selection follows the Deterministic Page Candidate Decision Table: `role_required_first_pages`, `blocking_field_keyword_hit`, `toc_target_section`, `image_dense_required_role`, `field_gap_expansion`, Dedup key, Tie-Break Rules, and Page Caps By Mode. OCR route precedence must preserve `quicklook_render_plus_apple_vision`, `document_vision`, `model_vision`, `blocked_no_route`, `schema_version`, `source_hash`, `legacy_candidate=true`, and stale artifact handling from `references/schemas.md`.
 
 The **Report Permission Evaluator** controls wording. Use `strong_claims_allowed`, `positive_claims_only`, `scoped_claims_required`, or `technical_failure_only` exactly as emitted by the runtime artifacts.
 
@@ -250,8 +248,6 @@ If the operator gives floor commitments to multiple projects, flag 兜底承诺�
 ## 8. 省级政策与市场机制扫描
 
 This section comes from `policy`. In `standard` and `deep`, run current official-source search unless the user disables external search. Local research packs are hints only.
-
-Runtime outputs must include `modules/policy/storage_policy_data.json` and `modules/policy/policy_source_index.csv` when official policy scan results are available. `modules/policy/province_benchmark_data.json` is the runtime source for the multi-source revenue comparison table, and `same_province_xls_pdf_hit=true` makes the table mandatory in Section 6.1.
 
 Before writing this section for `grid_storage`, consult the distilled reference pack:
 

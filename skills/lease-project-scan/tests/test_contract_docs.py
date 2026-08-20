@@ -687,23 +687,6 @@ class LeaseProjectScanContractDocsTest(unittest.TestCase):
         ]:
             self.assertIn(required_text, prompts + "\n" + grid_contract)
 
-    def test_pv_regression_lock_documents_stable_boundaries(self):
-        skill = read("SKILL.md")
-        report_contract = read("references/report-contract.md")
-        combined = skill + "\n" + report_contract
-
-        for required_text in [
-            "PV regression lock",
-            "Section 1 only shows files still unreadable",
-            "外部电费结果导入",
-            "征信债务模块",
-            "省级政策模块",
-            "Project scan does not start bill OCR",
-            "external_power_bill",
-            "power-bill-router",
-        ]:
-            self.assertIn(required_text, combined)
-
 
 if __name__ == "__main__":
     unittest.main()
