@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "financial evidence bundle v1",
+  "type": "object",
+  "required": ["bundle_version", "subject", "periods", "sources"],
+  "properties": {
+    "bundle_version": {"const": "financial-evidence.v1"},
+    "subject": {"type": "object", "required": ["name", "scope"]},
+    "periods": {"type": "array"},
+    "statements": {"type": "object"},
+    "ratios": {"type": "array"},
+    "risk_signals": {"type": "array"},
+    "challenge_results": {"type": "array"},
+    "sources": {"type": "array"}
+  }
+}

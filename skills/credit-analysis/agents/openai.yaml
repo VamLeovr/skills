@@ -1,0 +1,4 @@
+interface:
+  display_name: "Credit Analysis"
+  short_description: "提取企业征信和银行授信台账，生成可追溯结构化证据包"
+  default_prompt: "Use $credit-analysis to extract this enterprise credit report and bank-credit ledger into a source-faithful XLSX and creditbundle.json."

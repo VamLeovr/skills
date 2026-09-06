@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "creditbundle v1",
+  "type": "object",
+  "required": ["bundle_version", "subject", "as_of", "unit_policy", "summary", "source_manifest"],
+  "properties": {
+    "bundle_version": {"const": "creditbundle.v1"},
+    "subject": {"type": "object", "required": ["legal_name", "scope"], "properties": {"legal_name": {"type": "string"}, "uscc": {"type": ["string", "null"]}, "scope": {"type": "string"}}},
+    "as_of": {"type": "object"},
+    "unit_policy": {"type": "object"},
+    "direct_unsettled": {"type": "array"},
+    "credit_facilities": {"type": "array"},
+    "other_borrower_responsibility": {"type": "array"},
+    "guarantee_transaction_responsibility": {"type": "array"},
+    "bank_ledger": {"type": "object"},
+    "summary": {"type": "object"},
+    "material_mismatches": {"type": "array"},
+    "coverage_gaps": {"type": "array"},
+    "source_manifest": {"type": "array"}
+  }
+}

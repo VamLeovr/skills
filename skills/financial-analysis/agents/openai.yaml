@@ -1,0 +1,4 @@
+interface:
+  display_name: "Financial Analysis"
+  short_description: "合并财报、审计附注、现金流和同日征信授信差异核验报告"
+  default_prompt: "Use $financial-analysis to analyze the subject consolidated financial statements, audit notes, cash flow, and same-date credit evidence."
