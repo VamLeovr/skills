@@ -1,10 +1,41 @@
-# PV Report Contract
+# Shared Report Rules & Commercial PV Contract
 
-Use this contract when `project_type=commercial_pv`. Use one main report: `重点核验报告.md`.
+Use this contract for shared reporting rules across all project types, and as the full section contract when `project_type=commercial_pv`. For `grid_storage` use [grid-storage-contract.md](grid-storage-contract.md); for `wind_power` use [wind-project-contract.md](wind-project-contract.md).
 
-For grid-side independent storage, use [grid-storage-contract.md](grid-storage-contract.md).
+## 1. Shared Status Header & Evidence Format
 
-## PV Required Sections
+Every `重点核验报告.md` begins with one `# <项目名称> 重点核验报告` H1 title (no second `# ` heading anywhere in the body) followed by the status header:
+
+```markdown
+> 运行模式：quick_takeaway | standard | deep
+> 报告阶段：preview | partial_final | final
+> 专业模块：征信 ready | 政策 ready | 外部电费 skipped（按实际执行模块填写）
+> 覆盖率：文件 X/Y 份可读；PDF 低文本/扫描页已读 A/B 页
+> 本报告可用于：客户经理重点核验底稿
+```
+
+- `报告阶段：final` is permitted **only** when every planned/executed module is `ready` (or `skipped_reason=out_of_scope_single_file` in `file_manifest.json`). Otherwise use `partial_final`.
+- **Evidence Citations**: Cite nearby in prose/tables as `[F-001](#f-001)` or `[E-001](#e-001)` (never double brackets `[[F-001]]`). Define every cited ID in `## 证据索引` using `### F-001` headings (or structured `| F-001 |` table rows) and record matching rows in `evidence_index.csv`. Never cite `prior_derived` files.
+- **No Privacy Redaction**: Preserve natural person names, roles, and bank account verification details.
+- **Engine Tables**: Embed every executed engine's `.table.md` verbatim inside `<!-- engine:<name> -->...<!-- /engine -->`.
+
+## 2. Five Mandatory Cross-Check Baselines (五条交叉核验底线)
+
+Apply across **all** project types (`commercial_pv`, `grid_storage`, `wind_power`):
+
+1. **合并 vs 单体 vs 法人征信范围拆解**：核对审计报告合并报表、母公司单体报表与人行法人征信时，必须按主体范围拆解；未取得合并抵销底稿与子公司借款明细前，不得直接归因差异原因，须明确标注“不同报表范围下的已观察差异”。
+2. **银行流水 vs 账面货币资金 `coverage-limited` 对账**：仅就已提供银行流水覆盖的账户、期间与期末余额，与账面货币资金做 `coverage-limited` 核对；未覆盖账户或非同一截止日差异只列明范围缺口，不主观推断资金异常。
+3. **土地出让金 / 资源费付款条款 vs 票据与产权文件边界**：逐一核对合同付款截止日、分期计息条款、迟延违约金条款与非税收入票据开票日、实际入库日；严格区分完税证明与出让金入库日，不动产权证仅作为当前权属现状证据，不作历史违约豁免或违约销项。
+4. **多版本总投资强制同表桥接**：备案证、核准批复、可研报告、接入系统报告及测算工作簿中的总投资、装机容量与单位造价必须在同一桥接表中并列对比，逐项说明口径差异（含静态/动态、建设期利息、配套送出等）。
+5. **二手公众号 / 推介稿弱证据隔离**：第三方公众号、研报推介稿数据强制标记为`弱证据`，严禁替代官方现行政策规则、电网批复或项目级节点电价回测。
+
+## 3. Credit & Guarantor Rules (U5)
+
+- **Primary Power Consumer (`commercial_pv` / `commercial_storage`)**: Route corporate operating due diligence of the primary electricity-consuming enterprise to `dd-research` when needed.
+- **Guarantor (`grid_storage` / `wind_power` secondary repayment source)**: **Do NOT route to `dd-research`**. Complete the structured guarantor checklist & credit reconciliation directly in the main report following the 5 Cross-Check Baselines above. Route personal credit report extraction to `credit-analysis` on demand.
+- **Credit Summary Rules**: Ignore `结清`/`销户`/`转出`; sum active balances in `万元` (2 decimals); separate direct debt from contingent liabilities; write a concise conclusion paragraph before tables covering subject, report date, overdue status, direct loans/credit cards, and contingent guarantees.
+
+## 4. Commercial PV Sections (0 - 7)
 
 ```text
 0. 十分钟 Takeaway
@@ -17,126 +48,17 @@ For grid-side independent storage, use [grid-storage-contract.md](grid-storage-c
 7. 补材料清单
 ```
 
-## Shared Report Rules
-
-- Use Chinese and write for a 中国大陆金融租赁公司客户经理.
-- Put `[F-001]` or `[E-001]` near material claims.
-- Section 1 only shows files still unreadable after text extraction plus OCR/vision/page-image attempts, suspected duplicates, and suspected mixed-project files.
-- Give full file names for every exception in Section 1.
-- Transaction parties use `角色 | 法人或自然人全称 | 备注`.
-- Omit the lessor from the party table when source files only imply the user's company context.
-- Split multiple guarantors into separate rows.
-- Infer guarantors from folder names, credit reports, shareholder/asset folders, and guarantee-material folders.
-- PV lessee normally matches the filing subject; surface conflicts.
-- Project assets use `类别 | 详细介绍 | 备注`.
-- Split multiple 四证、不动产权证、土地证、租赁协议, or 场地权属文件 into separate rows.
-- Risk prompts should name exact files, clauses, subjects, amounts, periods, or missing sources.
-- Supplement list includes gaps that affect current judgment.
-- Final guarantee contracts and financial lease contracts are usually closing documents in early-stage scans.
-
-## 0. 十分钟 Takeaway
-
-Use three short lines:
-
-```text
-项目画像：project name, location, capacity, filing subject, and unusual operating model when relevant.
-交易结构：lessee, guarantors, EPC/operation parties, user/roof/land parties.
-现金流：settlement price/mechanism, cost items, rent terms, main verification point.
-```
-
-For annual electricity, annual bill amount, and weighted average price, quote them only from a ready 外部电费结果导入.
-
-## 1. 文件读取情况
-
-Only show:
-
-- files that remain unreadable after text extraction plus OCR/vision/page-image attempts
-- suspected duplicates or suspected mixed-project files
-- same-calendar-month bill groups only when imported bill results flag aggregation or inclusion issues
-
-If same-calendar-month bill groups are reported from imported results, add:
-
-```text
-自然月 | 账单周期 | 用电主体 | 文件全名 | 纳入口径 | 备注
-```
-
-Use the bill period shown on the first page/image as the primary period. Same calendar month with different bill periods is a grouping item before it is a duplicate warning.
-
-## 2. 交易主体与关系
-
-Table columns:
-
-```text
-角色 | 法人或自然人全称 | 备注
-```
-
-Common roles: 承租人、担保人、EPC、运维方、运营方、用电方、屋顶方、土地方、业主方、售电/购电合同相对方.
-
-## 3. 项目资产与建设条件
-
-Table columns:
-
-```text
-类别 | 详细介绍 | 备注
-```
-
-Required rows:
-
-```text
-备案证 | 项目名称、备案主体、备案编号、备案时间、建设地点、装机容量、总投资 | [F/E索引]
-接入批复 | 批复主体、接入容量、电压等级、接入点、批复时间、有效期 | [F/E索引]
-EPC/建设文件 | EPC 方、合同金额、单瓦造价、建设范围、工期 | [F/E索引]
-屋顶/土地/场地 | 逐项列示每份四证、不动产权证、土地证、租赁协议或场地权属文件：证号/坐落/权利人/用途/面积/期限/抵押或限制 | [F/E索引]
-可研/设计文件 | 出具机构、出具时间、关键技术结论 | [F/E索引]
-```
-
-If a required row has no source, mark it as `未在已读文件中定位` and decide whether it belongs in Section 7.
-
-## 4. 现金流来源与合同约束
-
-For PV, focus on:
-
-- pricing mechanism: fixed electricity price, market average discount, time-of-use link, export tariff
-- settlement parties and billing path
-- cost items: roof/land/site rent, O&M cost, taxes/fees, insurance if present
-- cashflow floor or adjustment triggers
-
-For ordinary EMC-backed C&I PV, report space belongs to pricing mechanism and cost items. Mention operating model when it is all-export, materially unusual, or directly changes cashflow risk. Always check whether the EMC contract or a separate rooftop/site lease agreement sets rent, free-use terms, rent escalation, or other cost sharing.
-
-## 5. 专业模块结果
-
-Include subsections:
-
-- 外部电费结果导入
-- 征信债务模块
-- 省级政策模块
-
-Each subsection starts with dispatch state, result status, and coverage. If result status is not `ready`, report the limitation before any data.
-
-### 外部电费结果导入
-
-Use only when the project folder or user-provided path contains external bill outputs. Follow [external-power-bill-results.md](external-power-bill-results.md). Annual electricity, annual bill amount, and weighted average price require import status `ready`.
-
-### 征信债务模块
-
-Write a short conclusion paragraph before tables. The conclusion states report subject, report date, overdue/default status, direct debt balance, debt type split, credit-card balance and limit, contingent liability balance, guaranteed party, lender, count, and business type where available. Use 万元 and keep direct debt separate from contingent liabilities.
-
-### 省级政策模块
-
-Use this structure inside the subsection:
-
-```text
-第一部分：{省份} 工商业分时电价梳理（已合并尖峰规则）
-第二部分：光伏出力时段（08:00-18:00）消纳折扣系数表
-第三部分：{省份} 光伏 区域政策分析（基于136号文）
-```
-
-The first part must list policy full name, document number, publish date, and official URL. The second part must show month groups and coefficients for 尖峰、峰段、平段、谷段、深谷. The third part must list stock/incremental rules, mechanism price, mechanism electricity, duration, bidding floor/ceiling, and latest bidding result from official or exchange-center sources.
-
-## 6. 风险提示与待核验项
-
-List concrete risk prompts and verification points. Keep generic PV observations out of this section. Do not list final guarantee contract, financing lease contract, or ordinary C&I PV operating model as default risk points.
-
-## 7. 补材料清单
-
-Only include materials that affect current judgment. Do not request 12-month power bills when source files or imported results already include them. Do not request readable credit reports when the source folder contains credit reports; when parsing is incomplete, name the missing structured output such as `征信债务余额表`, `或有负债明细`, or `逾期关注明细`.
+- **Section 0 (`十分钟 Takeaway`)**: Three lines (`项目画像`、`交易结构`、`现金流`). Quote annual kWh, annual bill, and weighted average tariff **only** from a `ready` external power-bill import.
+- **Section 1 (`文件读取情况`)**: List only unreadable files, suspected duplicates, mixed-project suspects, and calendar-month bill grouping anomalies with full file names.
+- **Section 2 (`交易主体与关系`)**: `角色 | 法人或自然人全称 | 备注`. Omit lessor if only implied; split multiple guarantors into separate rows; reconcile lessee against filing subject.
+- **Section 3 (`项目资产与建设条件`)**: `类别 | 详细介绍 | 备注`. Cover 备案证、接入批复、EPC/建设文件、屋顶/土地/场地（逐证列示每份四证/不动产权证/租赁协议及抵押限制，按底线3核验出让金与票据）、可研/设计文件、多版本总投资桥接表（底线4）。Missing items marked `未在已读文件中定位` (using scoped wording if scan pages remain unread).
+- **Section 4 (`现金流来源与合同约束`)**: Pricing mechanism (fixed/discount/TOU/export), settlement path, roof/land rent & escalators, O&M/tax/insurance, and floor/adjustment triggers. For ordinary EMC C&I PV, keep space focused on pricing and costs.
+- **Section 5 (`专业模块结果`)**:
+  - **外部电费结果导入**: Follow [external-power-bill-results.md](external-power-bill-results.md) (`power-bill-router` boundary).
+  - **征信债务模块**: Conclusion paragraph + direct/contingent split + cross-check baselines 1 - 2.
+  - **省级政策模块**: Live official search from [official-source-seeds.md](official-source-seeds.md) (or `policy_unverified` in `quick_takeaway`/offline). Structure:
+    1. `第一部分：{省份} 工商业分时电价梳理（已合并尖峰规则）`（含文件全称、文号、发布时间、官方 URL 及 `retrieved_at`）
+    2. `第二部分：光伏出力时段（08:00-18:00）消纳折扣系数表`（各月别 尖峰/峰/平/谷/深谷 时段占 08:00-18:00 比例，无该时段填 `0.00%`）
+    3. `第三部分：{省份} 光伏 区域政策分析（基于136号文）`（存量/增量划分、机制电价、机制电量、执行期限、竞价上下限及最新竞价结果）
+- **Section 6 (`风险提示与待核验项`)**: Concrete clause/subject/amount risks; exclude generic PV boilerplate or closing-stage lease/guarantee contract existence.
+- **Section 7 (`补材料清单`)**: Judgment-changing gaps only; never ask for 12-month power bills if already covered.

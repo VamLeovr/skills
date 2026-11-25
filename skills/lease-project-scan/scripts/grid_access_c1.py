@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic C1 post-processor for report-derived grid-access results.
-
-The A layer owns source extraction and evidence alignment.  This module only
-consumes normalized rows from ``modules/grid_access/grid_access_facts.json``
-and writes the three C1 artifacts described by the grid-access contract.
-"""
+"""Deterministic C1 bidirectional grid-access evaluator for lease-project-scan v3."""
 
 from __future__ import annotations
 
@@ -12,14 +7,24 @@ import argparse
 import csv
 import hashlib
 import json
-import re
-from collections import defaultdict
-from decimal import Decimal, InvalidOperation
+from collections import Counter, defaultdict
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = "grid_access_c1.v1"
+def _ensure_runtime(required: tuple[str, ...] = ()) -> None:
+    try:
+        from scripts import _runtime
+    except ImportError:
+        try:
+            import _runtime  # type: ignore[no-redef]
+        except ImportError:
+            return
+    _runtime.ensure_runtime(required)
+
+
+SCHEMA_VERSION = "grid_access_c1.v3"
 SOURCE_READING_MANIFEST = "source_reading_manifest.json"
 MISSING = ""
 
@@ -49,20 +54,36 @@ C1_HEADER = [
     "constraint_value_semantics",
     "normalized_restricted_power_mw",
     "physical_status",
+    "status_code",
+    "composite_status",
     "flow_direction",
-    "comparison_basis",
-    "endpoint_loading_difference_mw",
-    "storage_action_swing_mw",
-    "endpoint_order",
-    "charge_vs_baseline_mw",
-    "discharge_vs_baseline_mw",
-    "action_effect",
+    "action_change_text",
     "evidence_id",
     "pdf_page",
     "printed_page",
     "source_locator",
     "source_conflict",
 ]
+
+SEASON_LABELS = {"summer_peak": "夏大", "winter_small": "冬小", "normal": "正常方式"}
+LAYER_LABELS = {
+    "station_transformer_balance": "站内主变负荷约束",
+    "near_area_power_flow": "近区潮流断面",
+    "load_balance": "主变负荷平衡",
+}
+METHOD_LABELS = {"load_balance": "负荷平衡校核", "power_flow": "潮流校核"}
+COMPOSITE_LABELS = {
+    "both_exceeded": "充放均超限",
+    "discharge_exceeded": "放电超限",
+    "charge_exceeded": "充电超限",
+    "at_boundary": "触及边界",
+    "within_limit": "双向通过",
+}
+STATUS_LABELS = {
+    "exceeded": "超限",
+    "at_boundary": "触及边界",
+    "within_limit": "通过，有余量",
+}
 
 
 def first_value(row: dict[str, Any], keys: list[str], default: Any = "") -> Any:
@@ -84,13 +105,10 @@ def as_text(value: Any) -> str:
 
 
 def parse_decimal(value: Any) -> Decimal | None:
-    if value is None or value == "":
-        return None
-    if isinstance(value, bool):
+    if value is None or value == "" or isinstance(value, bool):
         return None
     text = as_text(value).replace(",", "").replace("，", "")
-    text = text.replace("％", "%").replace("MW", "").replace("mw", "")
-    text = text.replace("%", "").strip()
+    text = text.replace("％", "%").replace("MW", "").replace("mw", "").replace("%", "").strip()
     if not text:
         return None
     try:
@@ -99,12 +117,21 @@ def parse_decimal(value: Any) -> Decimal | None:
         return None
 
 
-def decimal_text(value: Decimal | None, places: int = 6) -> str:
+def decimal_text(value: Decimal | None, places: int = 2, trim: bool = True) -> str:
     if value is None:
         return MISSING
-    quantized = value.quantize(Decimal(1).scaleb(-places))
-    text = format(quantized, "f").rstrip("0").rstrip(".")
+    quantized = value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    text = format(quantized, "f")
+    if trim and "." in text:
+        text = text.rstrip("0").rstrip(".")
     return "0" if text in {"", "-0"} else text
+
+
+def signed_text(value: Decimal, places: int = 2) -> str:
+    base = decimal_text(value, places=places)
+    if value > 0:
+        return f"+{base}"
+    return base
 
 
 def resolution_from_raw(value: Any) -> Decimal:
@@ -112,7 +139,7 @@ def resolution_from_raw(value: Any) -> Decimal:
     if number is None:
         return Decimal("1")
     exponent = number.as_tuple().exponent
-    if exponent >= 0:
+    if not isinstance(exponent, int) or exponent >= 0:
         return Decimal("1")
     return Decimal(1).scaleb(exponent)
 
@@ -128,10 +155,6 @@ def action_name(value: Any) -> str:
     return ""
 
 
-def action_label(action: str) -> str:
-    return {"charge": "充电", "discharge": "放电", "baseline": "基准"}.get(action, action)
-
-
 def source_field(row: dict[str, Any], names: list[str]) -> tuple[Any, str]:
     for name in names:
         if name in row and row[name] not in (None, ""):
@@ -145,8 +168,7 @@ def source_locator(row: dict[str, Any]) -> str:
         return as_text(value)
     source = row.get("source")
     if isinstance(source, dict):
-        table = first_value(source, ["table", "figure", "locator", "anchor"])
-        return as_text(table)
+        return as_text(first_value(source, ["table", "figure", "locator", "anchor"]))
     return ""
 
 
@@ -154,11 +176,6 @@ def evidence_id(row: dict[str, Any]) -> str:
     value = first_value(row, ["evidence_id", "evidence_ids", "page_evidence_id"])
     if isinstance(value, list):
         return as_text(value[0]) if value else ""
-    return as_text(value)
-
-
-def page_value(row: dict[str, Any], names: list[str]) -> str:
-    value = first_value(row, names)
     return as_text(value)
 
 
@@ -182,65 +199,44 @@ def units_are_compatible(row: dict[str, Any]) -> bool:
     limit_unit = row["limit_unit"].lower().replace("兆瓦", "mw")
     if value_unit and limit_unit and value_unit != limit_unit:
         return False
-    if value_unit and value_unit not in {"mw", "mvar", "kv", "a"}:
+    allowed = {"mw", "mvar", "kv", "a"}
+    if value_unit and value_unit not in allowed:
         return False
-    if limit_unit and limit_unit not in {"mw", "mvar", "kv", "a"}:
+    if limit_unit and limit_unit not in allowed:
         return False
     return bool(row["monitored_value_type"] and (value_unit == limit_unit or not value_unit or not limit_unit))
 
 
-def parse_inventory(payload: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+def parse_inventory(payload: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[str, list[Any]]:
     inventory = payload.get("scenario_inventory", {})
     if isinstance(inventory, list):
-        declared = "partial"
-        items = inventory
-    elif isinstance(inventory, dict):
+        return ("partial" if rows else "not_assessed"), inventory
+    if isinstance(inventory, dict):
         items = inventory.get("items") or inventory.get("scenarios") or []
         declared = as_text(inventory.get("status") or inventory.get("coverage_status"))
-        complete = inventory.get("complete")
-        if complete is True:
+        if inventory.get("complete") is True:
             declared = "complete"
-        elif complete is False and not declared:
+        elif inventory.get("complete") is False and not declared:
             declared = "partial"
-    else:
-        items = []
-        declared = ""
-    declared = declared if declared in {"complete", "partial", "not_assessed"} else ""
-    if not rows:
-        return "not_assessed", items
-    if not declared:
-        declared = "partial"
-    return declared, items
+        if declared not in {"complete", "partial", "not_assessed"}:
+            declared = "partial" if rows else "not_assessed"
+        return declared, list(items)
+    return ("partial" if rows else "not_assessed"), []
 
 
 def normalize_input_row(row: dict[str, Any], index: int) -> dict[str, Any]:
     scenario_id = as_text(first_value(row, ["scenario_id", "scenario", "case_id"])) or f"scenario-{index:03d}"
     operation_mode = as_text(first_value(row, ["operation_mode", "run_mode", "contingency", "operation"])).replace("正常方式", "normal")
-    action_raw = first_value(row, ["action", "storage_action", "condition"])
-    action = action_name(action_raw)
+    action = action_name(first_value(row, ["action", "storage_action", "condition"]))
 
     value_raw, value_key = source_field(
         row,
-        [
-            "monitored_value_mw",
-            "monitored_value",
-            "flow_mw",
-            "flow",
-            "station_load_mw",
-            "station_load",
-            "load_mw",
-        ],
+        ["monitored_value_mw", "monitored_value", "flow_mw", "flow", "station_load_mw", "station_load", "load_mw"],
     )
     limit_raw, limit_key = source_field(row, ["limit_mw", "limit", "capacity_mw", "capacity", "section_capacity_mw"])
     reported_constraint_raw, constraint_key = source_field(
         row,
-        [
-            "reported_constraint_value_mw",
-            "constraint_margin_mw",
-            "constraint_value_mw",
-            "constraint_value",
-            "restricted_power_mw",
-        ],
+        ["reported_constraint_value_mw", "constraint_margin_mw", "constraint_value_mw", "constraint_value", "restricted_power_mw"],
     )
     reported_utilization_raw = first_value(row, ["reported_utilization_pct", "utilization_pct", "reported_load_ratio_pct"])
     value_unit = as_text(first_value(row, ["monitored_value_unit", "value_unit", "flow_unit"], "MW")) or "MW"
@@ -248,11 +244,8 @@ def normalize_input_row(row: dict[str, Any], index: int) -> dict[str, Any]:
     monitored_value_type = as_text(first_value(row, ["monitored_value_type", "value_type", "flow_type"]))
     if not monitored_value_type:
         monitored_value_type = "station_load" if "load" in value_key else "active_power_flow"
-    if value_key.endswith("_mw") or limit_key.endswith("_mw"):
-        value_unit = value_unit or "MW"
-        limit_unit = limit_unit or "MW"
 
-    row_data: dict[str, Any] = {
+    data: dict[str, Any] = {
         "scenario_id": scenario_id,
         "year": as_text(first_value(row, ["year", "planning_year"])),
         "season": as_text(first_value(row, ["season", "load_mode", "season_or_load_mode"])),
@@ -276,85 +269,24 @@ def normalize_input_row(row: dict[str, Any], index: int) -> dict[str, Any]:
         "reported_utilization": parse_decimal(reported_utilization_raw),
         "reported_utilization_raw": reported_utilization_raw,
         "reported_constraint": parse_decimal(reported_constraint_raw),
-        "reported_constraint_raw": reported_constraint_raw,
         "constraint_key": constraint_key,
         "constraint_value_semantics": as_text(first_value(row, ["constraint_value_semantics", "constraint_semantics"])),
         "flow_direction": as_text(first_value(row, ["flow_direction", "direction", "power_direction"])),
         "evidence_id": evidence_id(row),
         "source_file": as_text(first_value(row, ["source_file", "file", "source_document"])),
-        "pdf_page": page_value(row, ["pdf_page", "source_page", "page", "pdf_page_no"]),
-        "printed_page": page_value(row, ["printed_page", "report_page", "printed_page_no"]),
+        "pdf_page": as_text(first_value(row, ["pdf_page", "source_page", "page", "pdf_page_no"])),
+        "printed_page": as_text(first_value(row, ["printed_page", "report_page", "printed_page_no"])),
         "source_locator": source_locator(row),
         "source_conflict": as_text(first_value(row, ["source_conflict", "conflict"])),
     }
-    if not row_data["constraint_value_semantics"]:
+    if not data["constraint_value_semantics"]:
         if "restricted" in constraint_key:
-            row_data["constraint_value_semantics"] = "explicit_restricted_power"
+            data["constraint_value_semantics"] = "explicit_restricted_power"
         elif "margin" in constraint_key or "constraint" in constraint_key:
-            row_data["constraint_value_semantics"] = "negative_means_restricted"
-    if row_data["action"] == "baseline" and row_data["storage_power"] is None:
-        row_data["storage_power"] = Decimal("0")
-    return row_data
-
-
-def output_row(row: dict[str, Any]) -> dict[str, str]:
-    value = row["monitored_value"]
-    limit = row["limit"]
-    headroom = row.get("headroom")
-    calculated_utilization = row.get("calculated_utilization")
-    return {
-        "scenario_id": row["scenario_id"],
-        "year": row["year"],
-        "season": row["season"],
-        "operation_mode": row["operation_mode"],
-        "outage_equipment": row["outage_equipment"],
-        "monitored_object": row["monitored_object"],
-        "monitored_object_type": row["monitored_object_type"],
-        "constraint_layer": row["constraint_layer"],
-        "analysis_method": row["analysis_method"],
-        "limit_basis": row["limit_basis"],
-        "action": row["action"],
-        "storage_power_mw": decimal_text(row["storage_power"]),
-        "monitored_value_type": row["monitored_value_type"],
-        "monitored_value_mw": decimal_text(value),
-        "limit_mw": decimal_text(limit),
-        "source_resolution_mw": decimal_text(row.get("source_resolution")),
-        "boundary_tolerance_mw": decimal_text(row.get("boundary_tolerance")),
-        "reported_utilization_pct": decimal_text(row.get("reported_utilization")),
-        "calculated_utilization_pct": decimal_text(calculated_utilization),
-        "utilization_rounding_consistent": row.get("utilization_rounding_consistent", ""),
-        "headroom_mw": decimal_text(headroom),
-        "reported_constraint_value_mw": decimal_text(row.get("reported_constraint")),
-        "constraint_value_semantics": row.get("constraint_value_semantics", ""),
-        "normalized_restricted_power_mw": decimal_text(row.get("normalized_restricted_power")),
-        "physical_status": row.get("physical_status", ""),
-        "flow_direction": row.get("flow_direction", ""),
-        "comparison_basis": row.get("comparison_basis", "none"),
-        "endpoint_loading_difference_mw": decimal_text(row.get("endpoint_loading_difference")),
-        "storage_action_swing_mw": decimal_text(row.get("storage_action_swing")),
-        "endpoint_order": row.get("endpoint_order", ""),
-        "charge_vs_baseline_mw": decimal_text(row.get("charge_vs_baseline")),
-        "discharge_vs_baseline_mw": decimal_text(row.get("discharge_vs_baseline")),
-        "action_effect": row.get("action_effect", ""),
-        "evidence_id": row["evidence_id"],
-        "pdf_page": row["pdf_page"],
-        "printed_page": row["printed_page"],
-        "source_locator": row["source_locator"],
-        "source_conflict": row["source_conflict"],
-    }
-
-
-def group_key(row: dict[str, Any]) -> tuple[str, ...]:
-    return (
-        row["scenario_id"],
-        row["monitored_object"],
-        row["monitored_object_type"],
-        row["constraint_layer"],
-        row["analysis_method"],
-        row["limit_basis"],
-        row["monitored_value_type"],
-        row["source_locator"],
-    )
+            data["constraint_value_semantics"] = "negative_means_restricted"
+    if data["action"] == "baseline" and data["storage_power"] is None:
+        data["storage_power"] = Decimal("0")
+    return data
 
 
 def row_eligibility(row: dict[str, Any]) -> tuple[bool, list[str]]:
@@ -387,113 +319,193 @@ def row_eligibility(row: dict[str, Any]) -> tuple[bool, list[str]]:
 def calculate_row(row: dict[str, Any]) -> None:
     value = row["monitored_value"]
     limit = row["limit"]
-    value_resolution = parse_decimal(row.get("source_resolution_mw"))
-    if value_resolution is None:
-        value_resolution = resolution_from_raw(row["value_raw"])
-    limit_resolution = resolution_from_raw(row["limit_raw"])
-    row["source_resolution"] = max(value_resolution, limit_resolution)
+    value_res = parse_decimal(row.get("source_resolution_mw")) or resolution_from_raw(row["value_raw"])
+    limit_res = resolution_from_raw(row["limit_raw"])
+    row["source_resolution"] = max(value_res, limit_res)
     row["boundary_tolerance"] = row["source_resolution"] / Decimal("2")
     row["calculated_utilization"] = abs(value) / limit * Decimal("100")
     row["headroom"] = limit - abs(value)
+
     if row["headroom"] > row["boundary_tolerance"]:
-        row["physical_status"] = "通过，有余量"
+        row["status_code"] = "within_limit"
     elif abs(row["headroom"]) <= row["boundary_tolerance"]:
-        row["physical_status"] = "触及边界"
+        row["status_code"] = "at_boundary"
     else:
-        row["physical_status"] = "超限"
+        row["status_code"] = "exceeded"
+    row["physical_status"] = STATUS_LABELS[row["status_code"]]
 
     if row["reported_utilization"] is not None:
         raw = as_text(row["reported_utilization_raw"])
-        precision = 0
-        if "." in raw:
-            precision = len(raw.split(".", 1)[1].replace("%", ""))
+        precision = len(raw.split(".", 1)[1].replace("%", "")) if "." in raw else 0
         tolerance = Decimal("0.5") * Decimal(1).scaleb(-precision)
-        row["utilization_rounding_consistent"] = "true" if abs(row["calculated_utilization"] - row["reported_utilization"]) <= tolerance + Decimal("0.0000001") else "false"
+        consistent = abs(row["calculated_utilization"] - row["reported_utilization"]) <= tolerance + Decimal("1e-7")
+        row["utilization_rounding_consistent"] = "true" if consistent else "false"
     else:
         row["utilization_rounding_consistent"] = ""
 
     if row["reported_constraint"] is not None:
         if row["constraint_value_semantics"] == "negative_means_restricted":
-            row["normalized_restricted_power"] = max(Decimal("0"), -row["reported_constraint"])
+            restricted = max(Decimal("0"), -row["reported_constraint"])
         else:
-            row["normalized_restricted_power"] = max(Decimal("0"), row["reported_constraint"])
+            restricted = max(Decimal("0"), row["reported_constraint"])
+    elif row["status_code"] == "exceeded":
+        restricted = max(Decimal("0"), -row["headroom"])
     else:
-        row["normalized_restricted_power"] = None
+        restricted = Decimal("0")
+    row["normalized_restricted_power"] = restricted
 
 
-def compare_rows(groups: dict[tuple[str, ...], list[dict[str, Any]]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def format_action_change(baseline_val: Decimal | None, target_val: Decimal | None) -> tuple[str, str]:
+    """Describe baseline -> target flow change, handling sign reversal accurately."""
+    if baseline_val is None or target_val is None:
+        return "", ""
+    b_txt = decimal_text(baseline_val)
+    t_txt = decimal_text(target_val)
+    net_delta = target_val - baseline_val
+    abs_b = abs(baseline_val)
+    abs_t = abs(target_val)
+    if baseline_val * target_val < 0:
+        abs_verb = "增至" if abs_t > abs_b else "降至" if abs_t < abs_b else "维持"
+        text = (
+            f"潮流反向：由 {b_txt} MW 反向至 {t_txt} MW"
+            f"（绝对负载由 {decimal_text(abs_b)} MW {abs_verb} {decimal_text(abs_t)} MW，净变化 {signed_text(net_delta)} MW）"
+        )
+        return "reversed", text
+    verb = "增加至" if abs_t > abs_b else "降至" if abs_t < abs_b else "维持在"
+    abs_delta = abs_t - abs_b
+    text = f"由 {b_txt} MW {verb} {t_txt} MW（净变化 {signed_text(net_delta)} MW，绝对负载变化 {signed_text(abs_delta)} MW）"
+    return "same_direction", text
+
+
+def composite_status(charge: dict[str, Any] | None, discharge: dict[str, Any] | None) -> str:
+    c_st = charge["status_code"] if charge else None
+    d_st = discharge["status_code"] if discharge else None
+    if c_st == "exceeded" and d_st == "exceeded":
+        return "both_exceeded"
+    if d_st == "exceeded":
+        return "discharge_exceeded"
+    if c_st == "exceeded":
+        return "charge_exceeded"
+    if c_st == "at_boundary" or d_st == "at_boundary":
+        return "at_boundary"
+    return "within_limit"
+
+
+def group_key(row: dict[str, Any]) -> tuple[str, ...]:
+    return (
+        row["scenario_id"],
+        row["monitored_object"],
+        row["monitored_object_type"],
+        row["constraint_layer"],
+        row["analysis_method"],
+        row["limit_basis"],
+        row["monitored_value_type"],
+    )
+
+
+def evaluate_scenarios(eligible_rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    groups: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
+    for row in eligible_rows:
+        groups[group_key(row)].append(row)
+
+    scenarios: list[dict[str, Any]] = []
     comparison_sets: list[dict[str, Any]] = []
     comparison_exclusions: list[dict[str, Any]] = []
+
     for key, rows in groups.items():
-        charges = [row for row in rows if row["action"] == "charge"]
-        discharges = [row for row in rows if row["action"] == "discharge"]
-        baselines = [row for row in rows if row["action"] == "baseline"]
-        matched_pair = None
-        for charge in charges:
-            for discharge in discharges:
-                if charge["storage_power"] == discharge["storage_power"]:
-                    matched_pair = (charge, discharge)
-                    break
-            if matched_pair:
-                break
-        if charges and discharges and matched_pair is None:
-            comparison_exclusions.append(
-                {
-                    "comparison_key": "|".join(key),
-                    "reason": "mismatched_charge_discharge_power_magnitudes",
-                    "scenario_id": key[0],
-                }
+        baseline = next((r for r in rows if r["action"] == "baseline"), None)
+        charges = [r for r in rows if r["action"] == "charge"]
+        discharges = [r for r in rows if r["action"] == "discharge"]
+        charge = charges[0] if charges else None
+        discharge = discharges[0] if discharges else None
+
+        if charge and discharge and charge["storage_power"] != discharge["storage_power"]:
+            comparison_exclusions.append({"comparison_key": "|".join(key), "reason": "mismatched_charge_discharge_power_magnitudes", "scenario_id": key[0]})
+        elif charge and discharge:
+            comparison_sets.append({"key": "|".join(key), "scenario_id": key[0], "type": "charge_discharge_pair", "row_count": 2})
+
+        if baseline and (charge or discharge):
+            comparison_sets.append({"key": "|".join(key), "scenario_id": key[0], "type": "baseline_action", "row_count": 1 + int(bool(charge)) + int(bool(discharge))})
+
+        comp_status = composite_status(charge, discharge)
+        for action_row in rows:
+            action_row["composite_status"] = comp_status
+            if baseline and action_row["action"] != "baseline":
+                flow_dir, change_txt = format_action_change(baseline["monitored_value"], action_row["monitored_value"])
+                action_row["flow_direction"] = action_row["flow_direction"] or flow_dir
+                action_row["action_change_text"] = change_txt
+
+        def action_metrics(r: dict[str, Any] | None) -> dict[str, Any] | None:
+            if not r:
+                return None
+            return {
+                "storage_power_mw": float(r["storage_power"]) if r["storage_power"] is not None else 0.0,
+                "monitored_value_mw": float(r["monitored_value"]),
+                "limit_mw": float(r["limit"]),
+                "utilization_pct": float(decimal_text(r["calculated_utilization"], places=2, trim=False)),
+                "headroom_mw": float(decimal_text(r["headroom"], places=2)),
+                "restricted_power_mw": float(decimal_text(r["normalized_restricted_power"], places=2)),
+                "status": r["status_code"],
+                "status_label": r["physical_status"],
+                "action_change_text": r.get("action_change_text", ""),
+                "flow_direction": r.get("flow_direction", ""),
+                "evidence_id": r["evidence_id"],
+                "source_locator": r["source_locator"],
+            }
+
+        c_metrics = action_metrics(charge)
+        d_metrics = action_metrics(discharge)
+        b_metrics = action_metrics(baseline)
+        worst_restricted = max(
+            [m["restricted_power_mw"] for m in (c_metrics, d_metrics) if m is not None] or [0.0]
+        )
+        max_util = max(
+            [m["utilization_pct"] for m in (c_metrics, d_metrics, b_metrics) if m is not None] or [0.0]
+        )
+        min_headroom = min(
+            [m["headroom_mw"] for m in (c_metrics, d_metrics, b_metrics) if m is not None] or [0.0]
+        )
+        impact_notes: list[str] = []
+        if d_metrics and d_metrics["status"] == "exceeded":
+            impact_notes.append(
+                f"放电工况超限（负载率 {d_metrics['utilization_pct']:.2f}%，余量 {decimal_text(discharge['headroom'])} MW，受限 {decimal_text(discharge['normalized_restricted_power'])} MW），存在满功率送出受阻/限放风险"
             )
-        if matched_pair:
-            charge, discharge = matched_pair
-            difference = abs(charge["monitored_value"]) - abs(discharge["monitored_value"])
-            swing = charge["storage_power"] + discharge["storage_power"]
-            order = "equal_endpoints"
-            if difference > 0:
-                order = "charge_endpoint_higher"
-            elif difference < 0:
-                order = "discharge_endpoint_higher"
-            for row in [charge, discharge]:
-                row["comparison_basis"] = "equal_power_charge_discharge_endpoints"
-                row["endpoint_loading_difference"] = difference
-                row["storage_action_swing"] = swing
-                row["endpoint_order"] = order
-                row["action_effect"] = "endpoint_order_only"
-            comparison_sets.append(
-                {
-                    "key": "|".join(key),
-                    "scenario_id": key[0],
-                    "type": "charge_discharge_pair",
-                    "row_count": 2,
-                    "storage_power_mw": decimal_text(charge["storage_power"]),
-                }
+        if c_metrics and c_metrics["status"] == "exceeded":
+            impact_notes.append(
+                f"充电工况超限（负载率 {c_metrics['utilization_pct']:.2f}%，余量 {decimal_text(charge['headroom'])} MW，受限 {decimal_text(charge['normalized_restricted_power'])} MW），存在满功率下网受阻/限充风险"
             )
-        baseline_comparisons = []
-        for action_row in charges + discharges:
-            if not baselines:
-                continue
-            baseline = baselines[0]
-            delta = abs(action_row["monitored_value"]) - abs(baseline["monitored_value"])
-            action_row["comparison_basis"] = "same_scenario_baseline"
-            if action_row["action"] == "charge":
-                action_row["charge_vs_baseline"] = delta
-                effect_prefix = "charge"
-            else:
-                action_row["discharge_vs_baseline"] = delta
-                effect_prefix = "discharge"
-            action_row["action_effect"] = f"{effect_prefix}_increases" if delta > 0 else f"{effect_prefix}_reduces" if delta < 0 else f"{effect_prefix}_no_change"
-            baseline_comparisons.append(action_row)
-        if baseline_comparisons:
-            comparison_sets.append(
-                {
-                    "key": "|".join(key),
-                    "scenario_id": key[0],
-                    "type": "baseline_action",
-                    "row_count": len(baseline_comparisons) + 1,
-                    "actions": [row["action"] for row in baseline_comparisons],
-                }
-            )
-    return comparison_sets, comparison_exclusions
+        if not impact_notes and comp_status == "at_boundary":
+            impact_notes.append("充/放工况触及设备或断面热稳边界（余量在分辨率容差内），需关注运行方式变化")
+        if not impact_notes:
+            impact_notes.append("充、放双向潮流/负荷均在限值内运行")
+
+        rep = rows[0]
+        scenarios.append(
+            {
+                "scenario_id": rep["scenario_id"],
+                "year": rep["year"],
+                "season": rep["season"],
+                "operation_mode": rep["operation_mode"],
+                "outage_equipment": rep["outage_equipment"],
+                "monitored_object": rep["monitored_object"],
+                "monitored_object_type": rep["monitored_object_type"],
+                "constraint_layer": rep["constraint_layer"],
+                "analysis_method": rep["analysis_method"],
+                "limit_mw": float(rep["limit"]),
+                "composite_status": comp_status,
+                "composite_status_label": COMPOSITE_LABELS[comp_status],
+                "restricted_power_mw": worst_restricted,
+                "max_utilization_pct": max_util,
+                "min_headroom_mw": min_headroom,
+                "curtailment_impact": "；".join(impact_notes),
+                "baseline": b_metrics,
+                "charge": c_metrics,
+                "discharge": d_metrics,
+            }
+        )
+
+    scenarios.sort(key=lambda s: (-s["restricted_power_mw"], -s["max_utilization_pct"], s["scenario_id"]))
+    return scenarios, comparison_sets, comparison_exclusions
 
 
 def normalize_conflicts(payload: dict[str, Any], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -502,14 +514,9 @@ def normalize_conflicts(payload: dict[str, Any], rows: list[dict[str, Any]]) -> 
     if isinstance(raw_conflicts, dict):
         raw_conflicts = [raw_conflicts]
     for conflict in raw_conflicts:
-        if isinstance(conflict, dict):
-            conflicts.append(dict(conflict))
-        else:
-            conflicts.append({"message": as_text(conflict)})
+        conflicts.append(dict(conflict) if isinstance(conflict, dict) else {"message": as_text(conflict)})
     for claim in payload.get("narrative_claims", []) or []:
-        if not isinstance(claim, dict):
-            continue
-        if claim.get("conflict") or claim.get("source_conflict"):
+        if isinstance(claim, dict) and (claim.get("conflict") or claim.get("source_conflict")):
             conflicts.append(
                 {
                     "conflict_id": claim.get("claim_id", "narrative-conflict"),
@@ -529,305 +536,254 @@ def normalize_conflicts(payload: dict[str, Any], rows: list[dict[str, Any]]) -> 
             )
     unique: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for conflict in conflicts:
-        key = json.dumps(conflict, ensure_ascii=False, sort_keys=True)
+    for item in conflicts:
+        key = json.dumps(item, ensure_ascii=False, sort_keys=True)
         if key not in seen:
-            unique.append(conflict)
+            unique.append(item)
             seen.add(key)
     return unique
 
 
-def source_hash(payload: dict[str, Any]) -> str:
-    """Hash the current normalized access payload used to produce C1."""
-
-    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    return "sha256:" + hashlib.sha256(encoded).hexdigest()
-
-
-def manifest_hash(run_dir: Path) -> str:
-    path = run_dir / SOURCE_READING_MANIFEST
-    if not path.exists() or not path.is_file():
-        return ""
-    try:
-        return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError:
-        return ""
-
-
-def rank_candidates(rows: list[dict[str, Any]], coverage_status: str) -> list[dict[str, Any]]:
-    scored = []
-    for row in rows:
-        restricted = row.get("normalized_restricted_power") or Decimal("0")
-        status = row.get("physical_status", "")
-        headroom = row.get("headroom")
-        utilization = row.get("calculated_utilization") or Decimal("0")
-        score = Decimal("0")
-        if restricted > 0:
-            score += Decimal("100000") + restricted
-        if status == "超限":
-            score += Decimal("90000")
-        elif status == "触及边界":
-            score += Decimal("80000")
-        elif headroom is not None and headroom <= Decimal("2"):
-            score += Decimal("70000") - headroom
-        if row["source_conflict"]:
-            score += Decimal("60000")
-        score += utilization
-        scored.append((score, row))
-    scored.sort(key=lambda item: (-item[0], item[1]["scenario_id"], item[1]["action"]))
-    selected: list[dict[str, Any]] = []
-    seen: set[tuple[str, ...]] = set()
-    for _, row in scored:
-        key = (
-            row["scenario_id"],
-            row["monitored_object"],
-            row["constraint_layer"],
-            row["analysis_method"],
-            row["limit_basis"],
-            row["monitored_value_type"],
-            row["source_locator"],
-        )
-        if key in seen:
-            continue
-        seen.add(key)
-        item = output_row(row)
-        item["selection_wording"] = "most adverse" if coverage_status == "complete" else "highest observed within covered rows"
-        selected.append(item)
-        if len(selected) >= 3:
-            break
-    return selected
-
-
 def gate_results(rows: list[dict[str, Any]], comparison_sets: list[dict[str, Any]], exclusions: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    valid_rows = [row for row in rows if row.get("eligible")]
+    valid = [r for r in rows if r.get("eligible")]
     return {
-        "equipment_or_section_limit": {
-            "passed": bool(valid_rows),
-            "eligible_rows": len(valid_rows),
-            "reason": "至少一行存在正数限值" if valid_rows else "没有可用的正数限值行",
-        },
-        "scenario_identity": {
-            "passed": bool(valid_rows) and all(scenario_is_complete(row) for row in valid_rows),
-            "reason": "入选行具备年份/季节/运行方式及故障设备信息" if valid_rows else "没有完整工况行",
-        },
-        "comparable_operating_points": {
-            "passed": bool(comparison_sets),
-            "comparison_sets": len(comparison_sets),
-            "mismatched_pairs": len(exclusions),
-            "reason": "至少一个同工况比较集具备匹配端点或基准+动作" if comparison_sets else "没有合格比较集",
-        },
-        "action_labels": {
-            "passed": bool(valid_rows) and all(row["action"] in {"charge", "discharge", "baseline"} for row in valid_rows),
-            "reason": "动作可以明确区分充电、放电和基准工况" if valid_rows else "没有可用动作行",
-        },
-        "compatible_units": {
-            "passed": bool(valid_rows) and all(units_are_compatible(row) for row in valid_rows),
-            "reason": "监测值与限值单位兼容" if valid_rows else "没有单位兼容的行",
-        },
-        "evidence_traceability": {
-            "passed": bool(valid_rows) and all(evidence_is_traceable(row) for row in valid_rows),
-            "reason": "每个入选数值具备 evidence_id 或页码+定位" if valid_rows else "没有可追溯数值行",
-        },
-        "materiality": {
-            "passed": bool(comparison_sets) and any(row.get("headroom") is not None and row.get("calculated_utilization") is not None for row in valid_rows),
-            "reason": "同时形成流量/容量指标与比较结果" if comparison_sets else "缺少比较结果或流量/容量指标",
-        },
+        "equipment_or_section_limit": {"passed": bool(valid), "eligible_rows": len(valid), "reason": "存在正数限值" if valid else "无正数限值行"},
+        "scenario_identity": {"passed": bool(valid) and all(scenario_is_complete(r) for r in valid), "reason": "场景身份字段完整" if valid else "无完整工况"},
+        "comparable_operating_points": {"passed": bool(comparison_sets), "comparison_sets": len(comparison_sets), "mismatched_pairs": len(exclusions), "reason": "存在可比较运行点" if comparison_sets else "无合格比较集"},
+        "action_labels": {"passed": bool(valid) and all(r["action"] in {"charge", "discharge", "baseline"} for r in valid), "reason": "动作标签清晰" if valid else "无动作标签"},
+        "compatible_units": {"passed": bool(valid) and all(units_are_compatible(r) for r in valid), "reason": "监测值与限值单位兼容" if valid else "单位不兼容"},
+        "evidence_traceability": {"passed": bool(valid) and all(evidence_is_traceable(r) for r in valid), "reason": "证据可追溯" if valid else "缺少证据定位"},
     }
 
 
-def summary_markdown(assessment: dict[str, Any], rows: list[dict[str, str]]) -> str:
-    season_labels = {"summer_peak": "夏大", "winter_small": "冬小", "normal": "正常方式"}
-    layer_labels = {
-        "station_transformer_balance": "站内主变负荷约束",
-        "near_area_power_flow": "近区潮流断面",
-        "load_balance": "主变负荷平衡",
-    }
-    method_labels = {"load_balance": "负荷平衡校核", "power_flow": "潮流校核"}
-    value_type_labels = {"station_load": "主变负荷", "active_power_flow": "有功潮流"}
-    gate_labels = {
-        "equipment_or_section_limit": "设备/断面允许值",
-        "scenario_identity": "场景身份",
-        "comparable_operating_points": "可比较运行点",
-        "action_labels": "动作标签",
-        "compatible_units": "单位兼容",
-        "evidence_traceability": "证据可追溯",
-        "materiality": "定量比较有效性",
-    }
-    lines = [
-        "# C1 接入系统定量面板",
-        "",
-        f"- 支持性判断：{'支持' if assessment['support_status'] == 'supported' else '不支持'}",
-        f"- 场景覆盖：{'完整' if assessment['coverage_status'] == 'complete' else '部分' if assessment['coverage_status'] == 'partial' else '未评估'}",
-        f"- 表格与正文口径：{'存在冲突' if assessment['reconciliation_status'] == 'conflicted' else '一致' if assessment['reconciliation_status'] == 'clear' else '未评估'}",
-        f"- 采用门槛：{'中等门槛' if assessment['threshold'] == 'medium' else assessment['threshold']}",
-        "",
-        "C1面板只使用接入系统报告已经披露的数值结果，输出动作功率、监测潮流/负荷、允许限值、余量和同场景比较。静态工况结果用于确定工程边界；年度收益需要另接持续时长、调用频次、调度、结算和价格数据。",
-        "",
-        "## 支持性门槛",
-        "",
-        "| 门槛 | 结果 | 说明 |",
-        "| :--- | :---: | :--- |",
-    ]
-    for name, result in assessment["gate_results"].items():
-        lines.append(f"| {gate_labels.get(name, name)} | {'通过' if result.get('passed') else '未通过'} | {result.get('reason', '')} |")
-    lines.extend(["", "## 观察到的高价值场景", ""])
-    grouped: dict[tuple[str, str, str, str], list[dict[str, str]]] = defaultdict(list)
-    for row in rows[:20]:
-        grouped[(row["scenario_id"], row["monitored_object"], row["constraint_layer"], row["analysis_method"])].append(row)
+def build_anchors(scenarios: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    anchors: list[dict[str, Any]] = []
+    if not scenarios:
+        return anchors
+    head = scenarios[0]
+    sid = head["scenario_id"]
+    if head["discharge"] and head["discharge"]["status"] == "exceeded":
+        target = head["discharge"]
+        prefix = f"{sid}_discharge"
+    elif head["charge"] and head["charge"]["status"] == "exceeded":
+        target = head["charge"]
+        prefix = f"{sid}_charge"
+    else:
+        candidates = [
+            (head["discharge"], f"{sid}_discharge"),
+            (head["charge"], f"{sid}_charge"),
+            (head["baseline"], f"{sid}_baseline"),
+        ]
+        valid = [(m, p) for m, p in candidates if m is not None]
+        target, prefix = max(valid, key=lambda x: x[0]["utilization_pct"])
 
-    def short_number(value: Any) -> str:
-        number = parse_decimal(value)
-        return decimal_text(number, places=2) if number is not None else as_text(value)
+    anchors.extend(
+        [
+            {"key": f"{prefix}_utilization_pct", "value": target["utilization_pct"], "unit": "%", "decimals": 2, "display": f"{target['utilization_pct']:.2f}%", "section_id": "grid_access", "prose": True},
+            {"key": f"{prefix}_headroom_mw", "value": target["headroom_mw"], "unit": "MW", "decimals": 2, "display": f"{decimal_text(Decimal(str(target['headroom_mw'])), 2)} MW", "section_id": "grid_access", "prose": True},
+        ]
+    )
+    if target["restricted_power_mw"] > 0:
+        anchors.append({"key": f"{prefix}_restricted_power_mw", "value": target["restricted_power_mw"], "unit": "MW", "decimals": 2, "display": f"{decimal_text(Decimal(str(target['restricted_power_mw'])), 2)} MW", "section_id": "grid_access", "prose": True})
 
-    def result_text(row: dict[str, str] | None) -> str:
-        if not row:
+    for sc in scenarios:
+        for role in ("charge", "discharge"):
+            m = sc.get(role)
+            if m is None:
+                continue
+            anchors.append({"key": f"{sc['scenario_id']}_{role}_value_mw", "value": m["monitored_value_mw"], "unit": "MW", "decimals": 2, "display": f"{decimal_text(Decimal(str(m['monitored_value_mw'])), 2)} MW", "section_id": "grid_access", "prose": False})
+            anchors.append({"key": f"{sc['scenario_id']}_{role}_util_pct", "value": m["utilization_pct"], "unit": "%", "decimals": 2, "display": f"{m['utilization_pct']:.2f}%", "section_id": "grid_access", "prose": False})
+    return anchors
+
+
+def render_c1_table(scenarios: list[dict[str, Any]]) -> str:
+    def fmt_action(m: dict[str, Any] | None) -> str:
+        if m is None:
             return "未披露"
-        utilization = f"报告{short_number(row['reported_utilization_pct'])}%/复算{short_number(row['calculated_utilization_pct'])}%" if row.get("reported_utilization_pct") else f"复算{short_number(row['calculated_utilization_pct'])}%"
-        restriction = row.get("normalized_restricted_power_mw")
-        restriction_text = f"受限{short_number(restriction)}MW" if restriction and restriction not in {"0", "0.0"} else "未形成受限功率"
-        return f"{short_number(row['monitored_value_mw'])}MW / {short_number(row['limit_mw'])}MW（{utilization}，余量{short_number(row['headroom_mw'])}MW；{row['physical_status']}；{restriction_text}）"
+        return f"{decimal_text(Decimal(str(m['monitored_value_mw'])))} MW ({m['utilization_pct']:.2f}%)"
 
-    def row_for(group: list[dict[str, str]], action: str) -> dict[str, str] | None:
-        return next((item for item in group if item.get("action") == action), None)
-
-    for group in grouped.values():
-        representative = group[0]
-        baseline = row_for(group, "baseline")
-        discharge = row_for(group, "discharge")
-        charge = row_for(group, "charge")
-        scenario = f"{representative['year']}年{season_labels.get(representative['season'], representative['season'])}｜{representative['operation_mode']}｜{representative['monitored_object']}"
-        action_labels = []
-        for label, row in (("基准工况", baseline), ("满放", discharge), ("满充", charge)):
-            if row:
-                power = row.get("storage_power_mw")
-                action_labels.append(f"{label}{short_number(power)}MW" if power not in {"", "0", "0.0"} else label)
-        evidence = "、".join(dict.fromkeys(row.get("evidence_id") or row.get("source_locator", "") for row in group))
-        change_parts = []
-        if charge and charge.get("charge_vs_baseline_mw") not in {None, ""}:
-            change_parts.append(f"充电相对基准增加{short_number(charge['charge_vs_baseline_mw'])}MW")
-        if discharge and discharge.get("discharge_vs_baseline_mw") not in {None, ""}:
-            discharge_delta = parse_decimal(discharge["discharge_vs_baseline_mw"])
-            change_parts.append(f"放电相对基准减少{short_number(abs(discharge_delta) if discharge_delta is not None else discharge['discharge_vs_baseline_mw'])}MW")
-        if not change_parts and charge and discharge and charge.get("endpoint_loading_difference_mw") not in {None, ""}:
-            change_parts.append(f"满充比满放高{short_number(charge['endpoint_loading_difference_mw'])}MW")
-        change_text = "；".join(change_parts) if change_parts else "未形成"
-        lines.extend(
-            [
-                f"### {scenario}",
-                "",
-                f"约束层：{layer_labels.get(representative['constraint_layer'], representative['constraint_layer'])}；校核方法：{method_labels.get(representative['analysis_method'], representative['analysis_method'])}；监测值类型：{value_type_labels.get(representative['monitored_value_type'], representative['monitored_value_type'])}。",
-                f"储能动作：{'、'.join(action_labels) or '未披露'}。",
-                "",
-                "| 读取项 | 本场景结果 |",
-                "| :--- | :--- |",
-                f"| 基准工况 | {result_text(baseline)} |",
-                f"| 满放 | {result_text(discharge)} |",
-                f"| 满充 | {result_text(charge)} |",
-                f"| 动作造成的变化 | {change_text}。 |",
-                f"| 证据定位 | {evidence} |",
-                "",
-            ]
+    lines = [
+        "<!-- engine:c1 -->",
+        "| 场景 | 年份/运行方式 | 监测对象 | 基准(MW) | 充电(MW/负载率) | 放电(MW/负载率) | 限值(MW) | 综合状态 | 受限功率(MW) |",
+        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    for sc in scenarios:
+        season = SEASON_LABELS.get(sc["season"], sc["season"])
+        mode = f"{sc['year']} {season} {sc['operation_mode']}".strip()
+        base_txt = f"{decimal_text(Decimal(str(sc['baseline']['monitored_value_mw'])))} MW" if sc["baseline"] else "未披露"
+        limit_txt = decimal_text(Decimal(str(sc["limit_mw"])))
+        rest_txt = decimal_text(Decimal(str(sc["restricted_power_mw"])))
+        lines.append(
+            f"| {sc['scenario_id']} | {mode} | {sc['monitored_object']} | {base_txt} | {fmt_action(sc['charge'])} | {fmt_action(sc['discharge'])} | {limit_txt} | {sc['composite_status_label']} | {rest_txt} |"
         )
-    if assessment["source_conflicts"]:
-        lines.extend(["", "## 待协调的源表冲突", ""])
-        for conflict in assessment["source_conflicts"]:
-            lines.append(f"- {conflict.get('message', '')} {conflict.get('source_locator', '')}".strip())
-    if assessment["clarification_requests"]:
-        lines.extend(["", "## 澄清请求", ""])
-        lines.extend(f"- {item}" for item in assessment["clarification_requests"])
-    if assessment["support_status"] == "unsupported":
-        lines.extend(["", "## C1 未支持原因", "", *[f"- {item}" for item in assessment["blockers"]]])
+    lines.append("<!-- /engine -->")
     return "\n".join(lines) + "\n"
 
 
-def run_c1(run_dir: Path) -> dict[str, Any]:
-    facts_path = run_dir / "modules" / "grid_access" / "grid_access_facts.json"
+def render_summary_md(results: dict[str, Any], table_md: str) -> str:
+    summary = results["summary"]
+    lines = [
+        "# C1 双向接入系统定量核验摘要",
+        "",
+        f"- 支持性判断：{'支持' if results['support_status'] == 'supported' else '不支持'}（覆盖：{results['coverage_status']}，口径核对：{results['reconciliation_status']}）",
+        f"- 评估场景数：{summary['scenario_count']}（超限场景：{summary['exceeded_scenario_count']}，触及边界：{summary['boundary_scenario_count']}）",
+        "",
+        table_md.rstrip(),
+        "",
+        "## 逐场景双向校核明细",
+        "",
+    ]
+    for sc in results["scenarios"]:
+        lines.append(f"### {sc['scenario_id']}（{sc['composite_status_label']}）")
+        lines.append(f"- 约束判断：{sc['curtailment_impact']}")
+        for role, label in (("charge", "满充"), ("discharge", "满放")):
+            m = sc.get(role)
+            if m and m.get("action_change_text"):
+                lines.append(f"- {label}相对基准：{m['action_change_text']}")
+        lines.append("")
+    if results["source_conflicts"]:
+        lines.append("## 源表冲突提示")
+        for c in results["source_conflicts"]:
+            lines.append(f"- {c.get('message', '')} {c.get('source_locator', '')}".strip())
+        lines.append("")
+    return "\n".join(lines)
+
+
+def output_csv_row(row: dict[str, Any]) -> dict[str, str]:
+    return {
+        "scenario_id": row["scenario_id"],
+        "year": row["year"],
+        "season": row["season"],
+        "operation_mode": row["operation_mode"],
+        "outage_equipment": row["outage_equipment"],
+        "monitored_object": row["monitored_object"],
+        "monitored_object_type": row["monitored_object_type"],
+        "constraint_layer": row["constraint_layer"],
+        "analysis_method": row["analysis_method"],
+        "limit_basis": row["limit_basis"],
+        "action": row["action"],
+        "storage_power_mw": decimal_text(row["storage_power"]),
+        "monitored_value_type": row["monitored_value_type"],
+        "monitored_value_mw": decimal_text(row["monitored_value"]),
+        "limit_mw": decimal_text(row["limit"]),
+        "source_resolution_mw": decimal_text(row.get("source_resolution")),
+        "boundary_tolerance_mw": decimal_text(row.get("boundary_tolerance")),
+        "reported_utilization_pct": decimal_text(row.get("reported_utilization")),
+        "calculated_utilization_pct": decimal_text(row.get("calculated_utilization"), places=2, trim=False),
+        "utilization_rounding_consistent": row.get("utilization_rounding_consistent", ""),
+        "headroom_mw": decimal_text(row.get("headroom")),
+        "reported_constraint_value_mw": decimal_text(row.get("reported_constraint")),
+        "constraint_value_semantics": row.get("constraint_value_semantics", ""),
+        "normalized_restricted_power_mw": decimal_text(row.get("normalized_restricted_power")),
+        "physical_status": row.get("physical_status", ""),
+        "status_code": row.get("status_code", ""),
+        "composite_status": row.get("composite_status", ""),
+        "flow_direction": row.get("flow_direction", ""),
+        "action_change_text": row.get("action_change_text", ""),
+        "evidence_id": row["evidence_id"],
+        "pdf_page": row["pdf_page"],
+        "printed_page": row["printed_page"],
+        "source_locator": row["source_locator"],
+        "source_conflict": row["source_conflict"],
+    }
+
+
+def run_c1(facts_path: Path, out_dir: Path, run_dir: Path | None = None) -> dict[str, Any]:
     payload: dict[str, Any] = {}
     if facts_path.exists():
-        try:
-            payload = json.loads(facts_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            payload = {}
+        payload = json.loads(facts_path.read_text(encoding="utf-8"))
     raw_rows = payload.get("scenario_rows") or payload.get("rows") or []
     if not isinstance(raw_rows, list):
         raw_rows = []
-    normalized = [normalize_input_row(row, index) for index, row in enumerate(raw_rows, start=1) if isinstance(row, dict)]
+    normalized = [normalize_input_row(r, i) for i, r in enumerate(raw_rows, start=1) if isinstance(r, dict)]
     conflicts = normalize_conflicts(payload, normalized)
+
     excluded_rows: list[dict[str, Any]] = []
     eligible_rows: list[dict[str, Any]] = []
-    for index, row in enumerate(normalized, start=1):
-        eligible, reasons = row_eligibility(row)
-        row["eligible"] = eligible
-        if not eligible:
-            excluded_rows.append({"row_index": index, "scenario_id": row["scenario_id"], "reasons": reasons})
+    for idx, row in enumerate(normalized, start=1):
+        ok, reasons = row_eligibility(row)
+        row["eligible"] = ok
+        if not ok:
+            excluded_rows.append({"row_index": idx, "scenario_id": row["scenario_id"], "reasons": reasons})
             continue
         calculate_row(row)
         eligible_rows.append(row)
-    groups: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
-    for row in eligible_rows:
-        groups[group_key(row)].append(row)
-    comparison_sets, comparison_exclusions = compare_rows(groups)
+
+    scenarios, comparison_sets, comparison_exclusions = evaluate_scenarios(eligible_rows)
     declared_coverage, inventory_items = parse_inventory(payload, normalized)
     gates = gate_results(eligible_rows, comparison_sets, comparison_exclusions)
-    support_status = "supported" if all(item.get("passed") for item in gates.values()) else "unsupported"
-    blockers: list[str] = []
-    if support_status == "unsupported":
-        blockers.extend(name for name, result in gates.items() if not result.get("passed"))
-        if not blockers:
-            blockers.append("no_valid_comparison_set")
-    output_rows = [output_row(row) for row in eligible_rows]
-    candidates = rank_candidates(eligible_rows, declared_coverage)
-    evidence_ids = sorted({row["evidence_id"] for row in eligible_rows if row["evidence_id"]})
-    clarification_requests = []
-    for conflict in conflicts:
-        message = conflict.get("message") or "核对接入系统报告表格与相邻叙述的口径。"
-        clarification_requests.append(f"核对源表冲突：{message}")
-    coverage = {
-        "declared_status": declared_coverage,
-        "scenario_count": len({row["scenario_id"] for row in normalized}),
-        "eligible_row_count": len(output_rows),
+    support_status = "supported" if all(g.get("passed") for g in gates.values()) else "unsupported"
+    reconciliation_status = "conflicted" if conflicts else ("clear" if normalized else "not_assessed")
+
+    exceeded_cnt = sum(1 for s in scenarios if s["composite_status"] in {"both_exceeded", "discharge_exceeded", "charge_exceeded"})
+    boundary_cnt = sum(1 for s in scenarios if s["composite_status"] == "at_boundary")
+    summary = {
+        "scenario_count": len(scenarios),
+        "eligible_row_count": len(eligible_rows),
         "excluded_row_count": len(excluded_rows),
-        "inventory_item_count": len(inventory_items),
-        "claim_scope": "most adverse" if declared_coverage == "complete" else "highest observed within covered rows",
+        "exceeded_scenario_count": exceeded_cnt,
+        "boundary_scenario_count": boundary_cnt,
+        "worst_scenario_id": scenarios[0]["scenario_id"] if scenarios else "",
+        "worst_composite_status": scenarios[0]["composite_status"] if scenarios else "not_assessed",
+        "max_restricted_power_mw": scenarios[0]["restricted_power_mw"] if scenarios else 0.0,
     }
-    assessment = {
+
+    anchors = build_anchors(scenarios)
+    src_hash = "sha256:" + hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    manifest_path = (run_dir / SOURCE_READING_MANIFEST) if run_dir else None
+    manifest_h = ("sha256:" + hashlib.sha256(manifest_path.read_bytes()).hexdigest()) if (manifest_path and manifest_path.is_file()) else ""
+
+    results: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
-        "source_hash": source_hash(payload),
-        "source_reading_manifest_hash": manifest_hash(run_dir),
+        "engine": "c1",
+        "table_file": "c1.table.md",
+        "source_hash": src_hash,
+        "source_reading_manifest_hash": manifest_h,
         "support_status": support_status,
         "coverage_status": declared_coverage,
-        "reconciliation_status": "conflicted" if conflicts else "clear" if normalized else "not_assessed",
-        "threshold": "medium",
-        "source_native_headers": payload.get("source_native_headers", []),
-        "source_native_fields": payload.get("source_native_fields", {}),
+        "reconciliation_status": reconciliation_status,
         "gate_results": gates,
-        "comparison_set": comparison_sets,
         "scenario_inventory": inventory_items,
-        "coverage": coverage,
-        "blockers": blockers,
-        "excluded_rows": excluded_rows + comparison_exclusions,
+        "scenarios": scenarios,
+        "summary": summary,
+        "anchors": anchors,
         "source_conflicts": conflicts,
-        "evidence_ids": evidence_ids,
-        "clarification_requests": clarification_requests,
-        "takeaway_candidates": candidates,
+        "excluded_rows": excluded_rows + comparison_exclusions,
+        "evidence_ids": sorted({r["evidence_id"] for r in eligible_rows if r["evidence_id"]}),
     }
-    output_dir = run_dir / "modules" / "grid_access"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "c1_support_assessment.json").write_text(json.dumps(assessment, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    with (output_dir / "c1_scenario_matrix.csv").open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=C1_HEADER)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    table_md = render_c1_table(scenarios)
+    (out_dir / "c1_results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with (out_dir / "c1_scenario_matrix.csv").open("w", encoding="utf-8-sig", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=C1_HEADER)
         writer.writeheader()
-        writer.writerows(output_rows)
-    (output_dir / "c1_summary.md").write_text(summary_markdown(assessment, output_rows), encoding="utf-8")
-    return assessment
+        writer.writerows(output_csv_row(r) for r in eligible_rows)
+    (out_dir / "c1.table.md").write_text(table_md, encoding="utf-8")
+    (out_dir / "c1_summary.md").write_text(render_summary_md(results, table_md), encoding="utf-8")
+    return results
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Build C1 quantitative artifacts from normalized grid-access facts.")
-    parser.add_argument("--run", type=Path, required=True)
-    args = parser.parse_args()
-    assessment = run_c1(args.run)
-    print(json.dumps({key: assessment[key] for key in ["support_status", "coverage_status", "reconciliation_status", "threshold"]}, ensure_ascii=False))
+def main(argv: list[str] | None = None) -> int:
+    _ensure_runtime(())
+    parser = argparse.ArgumentParser(description="Bidirectional C1 grid-access evaluator.")
+    parser.add_argument("--run", type=Path, help="Run directory containing modules/grid_access/grid_access_facts.json")
+    parser.add_argument("--facts", type=Path, help="Direct path to grid_access_facts.json")
+    parser.add_argument("--out-dir", type=Path, help="Output directory (defaults to <run>/modules/grid_access or <facts_dir>)")
+    args = parser.parse_args(argv)
+
+    if not args.run and not args.facts:
+        parser.error("Must specify either --run or --facts")
+    facts_path = args.facts if args.facts else (args.run / "modules" / "grid_access" / "grid_access_facts.json")
+    if args.out_dir:
+        out_dir = args.out_dir
+    elif args.run:
+        out_dir = args.run / "modules" / "grid_access"
+    else:
+        out_dir = facts_path.parent
+
+    res = run_c1(facts_path, out_dir, run_dir=args.run)
+    print(json.dumps({"engine": "c1", "support_status": res["support_status"], "worst_composite_status": res["summary"]["worst_composite_status"], "max_restricted_power_mw": res["summary"]["max_restricted_power_mw"]}, ensure_ascii=False))
     return 0
 
 

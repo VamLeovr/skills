@@ -1,15 +1,14 @@
 # External Power Bill Results
 
-Project scan reads external electricity-bill outputs only. It does not start OCR, spawn bill workers, or run bill extraction.
+Project scan reads external electricity-bill outputs only. It does not start bill OCR, spawn bill workers, or run `power-bill-router`.
 
-## Dispatch Threshold
+## Import Trigger
 
-Use `external_power_bill` when either:
+Import external bill results when either:
+- the user provides a `power-bill-router` output directory; or
+- the project folder contains explicit result files such as `master_summary.csv`, `monthly_table.csv`, `电费汇总.xlsx`, `imported_summary.md`, or `source_pointer.json`.
 
-- the user provides a result directory
-- the project folder already contains explicit result files such as `master_summary.csv`, `monthly_table.csv`, `电费汇总.xlsx`, `imported_summary.md`, or `source_pointer.json`
-
-## Outputs
+## Outputs (`modules/external_power_bill/`)
 
 ```text
 modules/external_power_bill/
@@ -27,14 +26,14 @@ modules/external_power_bill/
   "source_path": "",
   "files_imported": [],
   "coverage": {},
-  "import_status": "ready"
+  "import_status": "ready|partial|failed"
 }
 ```
 
 ## Report Rules
 
-- State the source path, imported files, covered billing subjects, covered months, and import status.
-- Quote annual electricity, annual bill amount, and weighted average price only when `import_status=ready`.
-- If the import is partial, show coverage and unresolved inclusion issues.
-- Do not request 12-month source bills when source files or imported results already show coverage.
+- State source path, imported files, covered billing subjects, covered months, and `import_status`.
+- Quote annual electricity, annual bill amount, and weighted average price **only** when `import_status=ready`.
+- If `import_status=partial`, state exact month/subject gaps before quoting partial totals.
+- Do not request 12-month source bills when source files or imported results already establish coverage.
 - Do not output meter numbers.
