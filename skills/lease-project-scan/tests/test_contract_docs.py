@@ -164,6 +164,7 @@ class LeaseProjectScanContractDocsTest(unittest.TestCase):
                 "9. 担保、征信与主体实力",
                 "10. 风险提示与待核验项",
                 "11. 补材料清单",
+                "12. 项目级访谈 QA 与补材料清单",
             ],
         )
 
@@ -178,6 +179,105 @@ class LeaseProjectScanContractDocsTest(unittest.TestCase):
             "二次调频",
             "15min",
             "兜底承诺的组合敞口",
+        ]:
+            self.assertIn(required_text, grid_contract)
+
+    def test_floor_rebuild_requires_source_reading_after_ocr_execution(self):
+        skill = read("SKILL.md")
+
+        for required_text in [
+            "### 4. Mandatory Agent Source Reading",
+            "OCR execution is a best-effort reading step",
+            "must continue into direct source-file reading",
+            "vision_jobs.jsonl all fail",
+            "must not write a final technical partial report",
+            "source_reading_notes.md",
+            "source_reading_manifest.json",
+            "source_excerpt_index.jsonl",
+            "business_fields_found",
+            "business_fields_missing",
+            "used_in_sections",
+            "filing",
+            "feasibility report",
+            "grid-access report",
+            "grid approval",
+            "one-line diagram",
+            "operator contract",
+            "policy rules",
+            "credit reports",
+            "XLS/PDF reference materials",
+        ]:
+            self.assertIn(required_text, skill)
+
+    def test_floor_rebuild_requires_business_extraction_artifacts(self):
+        skill = read("SKILL.md")
+        grid_contract = read("references/grid-storage-contract.md")
+        schemas = read("references/schemas.md")
+
+        for required_text in [
+            "### 5. Business Extraction",
+            "facts.jsonl",
+            "evidence_matrix.csv",
+            "risk_register.csv",
+            "cashflow_terms.json",
+            "revenue_model.json",
+            "source_reading_manifest.json",
+            "modules/feasibility/feasibility_extract.md",
+            "modules/grid_access/grid_access_facts.json",
+            "modules/policy/province_benchmark_reference.md",
+            "modules/operator/operator_contract_extract.md",
+            "modules/credit/credit_summary.md",
+            "standard mode required business artifacts",
+            "business extraction artifacts are the report skeleton",
+            "## source_reading_manifest.json",
+        ]:
+            self.assertIn(required_text, skill + "\n" + grid_contract + "\n" + schemas)
+
+    def test_grid_storage_contract_requires_floor_quality_fact_sets(self):
+        grid_contract = read("references/grid-storage-contract.md")
+        prompts = read("references/grid-storage-prompts.md")
+
+        for required_text in [
+            "数据类别 | 可研怎么写 | 引用年份/期间 | 现行口径 | 审查结论 | 证据索引",
+            "收益项 | 可研测算口径 | 当前政策/市场口径 | 差异 | 处理建议",
+            "推荐接入方案",
+            "备选方案",
+            "近区新能源",
+            "N-1/断面",
+            "短路/稳定",
+            "电能质量",
+            "葵潭农场光伏",
+            "盘陂",
+            "盘竹",
+            "100MW/200MWh",
+            "4,700",
+            "二次调频 3,800",
+            "容量电费 900",
+            "来源等级",
+            "official_current",
+            "weak_benchmark",
+            "pending_official",
+            "第二还款来源",
+            "担保能力",
+            "运营兜底主体履约能力",
+        ]:
+            self.assertIn(required_text, grid_contract + "\n" + prompts)
+
+    def test_grid_storage_contract_requires_section_12_and_standard_inputs(self):
+        grid_contract = read("references/grid-storage-contract.md")
+        required = fenced_block(grid_contract, "Required Sections")
+        sections = [line.strip() for line in required.splitlines() if line.strip()]
+
+        self.assertIn("12. 项目级访谈 QA 与补材料清单", sections)
+        for required_text in [
+            "## Standard Report Inputs",
+            "facts.jsonl",
+            "evidence_matrix.csv",
+            "risk_register.csv",
+            "cashflow_terms.json",
+            "revenue_model.json",
+            "source reading notes",
+            "OCR/vision artifacts are reading-permission inputs",
         ]:
             self.assertIn(required_text, grid_contract)
 
@@ -286,13 +386,17 @@ class LeaseProjectScanContractDocsTest(unittest.TestCase):
         skill = read("SKILL.md")
 
         for required_text in [
+            "ocr-scan",
             "scripts/ocr_healthcheck.py",
             "scripts/ocr_preflight.py",
             "scripts/ocr_execute.py",
-            "python3 scripts/ocr_healthcheck.py",
+            "python3 scripts/ocr_healthcheck.py --mode full",
+            "python3 scripts/ocr_healthcheck.py --mode quick",
             "python3 scripts/ocr_preflight.py",
             "python3 scripts/ocr_execute.py",
             "ocr_capability_registry.json",
+            "ocr_registry_snapshot.json",
+            "quick_probe_result.json",
             "machine-level OCR healthcheck cache",
             "/Users/vamlevord/.codex/ocr/ocr_capability_registry.json",
             "Do not run a full OCR toolkit inventory at the start of every project scan",
@@ -397,6 +501,43 @@ class LeaseProjectScanContractDocsTest(unittest.TestCase):
             "图像层/附件页尚未完整结构化",
         ]:
             self.assertIn(required_text, prompt_section)
+
+    def test_grid_access_c1_contract_is_documented(self):
+        skill = read("SKILL.md")
+        analyzers = read("references/analyzers.md")
+        prompts = read("references/grid-storage-prompts.md")
+        grid_contract = read("references/grid-storage-contract.md")
+        schemas = read("references/schemas.md")
+        combined = "\n".join([skill, analyzers, prompts, grid_contract, schemas])
+
+        for required_text in [
+            "A预分析",
+            "C1定量面板",
+            "A终分析",
+            "B Takeaway",
+            "grid_access_c1.py",
+            "c1_support_assessment.json",
+            "c1_scenario_matrix.csv",
+            "c1_summary.md",
+            "support_status",
+            "coverage_status",
+            "reconciliation_status",
+            "equipment_or_section_limit",
+            "comparable_operating_points",
+            "compatible_units",
+            "evidence_traceability",
+            "materiality",
+            "monitored_value_mw",
+            "limit_mw",
+            "headroom_mw",
+            "normalized_restricted_power_mw",
+            "negative_means_restricted",
+            "highest observed within covered rows",
+            "通过，有1MW余量",
+            "endpoint_loading_difference_mw",
+            "storage_action_swing_mw",
+        ]:
+            self.assertIn(required_text, combined)
 
     def test_analyzers_split_pv_and_grid_storage_policy_contracts(self):
         analyzers = read("references/analyzers.md")
@@ -608,6 +749,9 @@ class LeaseProjectScanContractDocsTest(unittest.TestCase):
             "modules/feasibility/revenue_audit.md",
             "modules/grid_access/shared_facility_impact.csv",
             "modules/grid_access/shared_facility_questions.md",
+            "modules/grid_access/c1_support_assessment.json",
+            "modules/grid_access/c1_scenario_matrix.csv",
+            "modules/grid_access/c1_summary.md",
             "modules/policy/province_benchmark_reference.md",
             "modules/policy/province_benchmark_data.json",
             "modules/policy/province_benchmark_rows.csv",

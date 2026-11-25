@@ -1,0 +1,11 @@
+{
+  "schema_version": "grid_access_c1.v1",
+  "source_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "support_status": "supported",
+  "coverage_status": "complete",
+  "reconciliation_status": "clear",
+  "threshold": "medium",
+  "blockers": [],
+  "source_conflicts": [],
+  "takeaway_candidates": []
+}

@@ -320,14 +320,19 @@ The negative-claim guard blocks strong absence claims such as `未定位共用�
 ### Execution Flow
 
 ```text
-共用事实
-  *文件确认共用对象和共用环节*
--> 运行边界
-  *容量、计量、控制、调度、故障责任*
--> 收益后果
-  *现货、调频、容量、兜底、成本、可用率*
--> 测算处理
-  *保留、折减、剔除、待材料回测、暂无法判断*
+A预分析 *抽取供电片区、接入节点、监测对象、断面、场景、动作和证据*
+-> C1定量面板 *复算报告潮流/负荷、限值、余量、端点差和基准差*
+-> A终分析 *说明约束层、断面角色、运行含义、收益接口和资料缺口*
+-> B Takeaway *按限制、源表冲突和余量优先级输出场景卡片*
+```
+
+共用设施的业务解释沿同一链条展开：
+
+```text
+共用事实 *文件确认共用对象和共用环节*
+-> 运行边界 *容量、计量、控制、调度、故障责任*
+-> 收益后果 *现货、调频、容量、兜底、成本、可用率*
+-> 测算处理 *保留、折减、剔除、待材料回测、暂无法判断*
 ```
 
 ### Outputs
@@ -338,7 +343,30 @@ modules/grid_access/grid_access_facts.json
 modules/grid_access/constraint_indicators.csv
 modules/grid_access/shared_facility_impact.csv
 modules/grid_access/shared_facility_questions.md
+modules/grid_access/c1_support_assessment.json
+modules/grid_access/c1_scenario_matrix.csv
+modules/grid_access/c1_summary.md
 ```
+
+### C1 Medium-Threshold Contract
+
+Run C1 only after A has normalized the report results. A selected comparison set must have a positive numeric limit, complete scenario identity, at least two comparable operating points, explicit action labels, compatible units, evidence locators, and both a flow/capacity metric and a comparison result. A matched charge/discharge pair requires equal storage-power magnitudes; a baseline plus one action supports that action's baseline delta.
+
+The artifact contract is:
+
+```text
+c1_support_assessment.json *support/coverage/reconciliation status, gates, exclusions and conflicts*
+-> c1_scenario_matrix.csv *one unmerged row per scenario, monitored object and action*
+-> c1_summary.md *supported scope, observed extremes, endpoint/baseline comparisons and gaps*
+```
+
+`support_status=supported` means the disclosed rows can be recalculated within their declared scope. `coverage_status=partial` limits wording to `highest observed within covered rows`. `reconciliation_status=conflicted` keeps the calculation available while withholding a reconciled report-wide conclusion. A static C1 result does not become annual revenue without duration, frequency, dispatch, settlement, and price evidence.
+
+### Customer-facing rendering and QA boundary
+
+The customer-facing report must map machine keys to Chinese labels. `station_transformer_balance` becomes `站内主变负荷约束`, `near_area_power_flow` becomes `近区潮流断面`, `summer_peak` becomes `夏大`, and numeric fields become labels such as `监测值`, `允许限值`, `余量`, and `储能动作`. The Takeaway and C1 Markdown use one vertical panel per scenario, with explicit `基准工况`, `满放`, and `满充` columns. The A layer must state the actual scenario, baseline/full-charge/full-discharge values, measured action delta, limit, charge-power boundary, SOC consequence, and the missing time-series inputs. A generic dispatch-direction sentence carries no analytical conclusion until these scenario-specific values are present.
+
+Technical OCR tasks and business QA have separate contracts. `vision_jobs.jsonl` remains page/task complete. `project_qa_checklist.md/csv` is a package-level business list; `project_qa_generation_summary.json` explains raw technical records, source-file deduplication, duplicate records between ledgers, and conversion to business questions. One OCR task remains one technical record while related technical records become one business question when they concern the same package.
 
 `shared_facility_impact.csv` columns:
 

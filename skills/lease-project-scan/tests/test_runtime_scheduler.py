@@ -32,7 +32,7 @@ class RuntimeSchedulerTest(unittest.TestCase):
             self.assertEqual(status["run_mode"], "standard")
             self.assertEqual(status["runtime_scheduler"]["status"], "initialized")
             modules = status["runtime_scheduler"]["modules"]
-            for name in ["preflight", "ocr_execution", "policy", "benchmark", "report_fusion"]:
+            for name in ["preflight", "ocr_execution", "policy", "benchmark", "grid_access_c1", "report_fusion"]:
                 self.assertIn(name, modules)
                 self.assertIn("budget_seconds", modules[name])
                 self.assertEqual(modules[name]["status"], "pending")

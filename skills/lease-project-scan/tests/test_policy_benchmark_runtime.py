@@ -1,5 +1,5 @@
 import csv
-import importlib
+import importlib.util
 import json
 import subprocess
 import sys
@@ -11,9 +11,13 @@ SKILL_DIR = Path(__file__).resolve().parents[1]
 POLICY_RUNNER = SKILL_DIR / "scripts" / "policy_runner.py"
 BENCHMARK_RUNNER = SKILL_DIR / "scripts" / "benchmark_runner.py"
 REPORT_FUSION = SKILL_DIR / "scripts" / "report_fusion.py"
-write_minimal_run_artifacts = importlib.import_module(
-    "skills.lease-project-scan.tests.test_report_fusion_runtime"
-).write_minimal_run_artifacts
+REPORT_FUSION_TESTS = SKILL_DIR / "tests" / "test_report_fusion_runtime.py"
+spec = importlib.util.spec_from_file_location("lease_project_report_fusion_tests", REPORT_FUSION_TESTS)
+report_fusion_tests = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
+spec.loader.exec_module(report_fusion_tests)
+write_minimal_run_artifacts = report_fusion_tests.write_minimal_run_artifacts
+write_source_reading_manifest = report_fusion_tests.write_source_reading_manifest
 
 
 def run_script(script: Path, *args: str) -> subprocess.CompletedProcess:
@@ -117,6 +121,7 @@ class PolicyBenchmarkRuntimeTest(unittest.TestCase):
             run_dir = Path(tmp) / "run"
             run_dir.mkdir()
             write_minimal_run_artifacts(run_dir)
+            write_source_reading_manifest(run_dir)
             policy_dir = run_dir / "modules" / "policy"
             policy_dir.mkdir(parents=True)
             (policy_dir / "province_benchmark_data.json").write_text(

@@ -24,6 +24,28 @@ failed
 skipped
 ```
 
+## Project Type Values
+
+```text
+commercial_pv
+commercial_storage
+grid_storage
+wind_power
+heavy_truck_charging
+unknown
+```
+
+For `wind_power`, `module_candidates.json` also carries `wind_subtype`:
+
+```text
+onshore_centralized
+onshore_distributed
+offshore
+unknown
+```
+
+`wind_power` routes to `references/wind-project-contract.md`. Only `onshore_centralized` has a complete subtype contract; other wind subtypes retain shared analyses and show subtype-specific gaps explicitly.
+
 ## Read Completeness Values
 
 `text_layer_status` values:
@@ -136,6 +158,72 @@ Minimum shape:
   "generated_at": "",
   "source_hash": "sha256:...",
   "generator": "ocr_preflight.py"
+}
+```
+
+## source_reading_manifest.json
+
+Required before report fusion in `standard` and `deep`. It proves that the agent continued past OCR/preflight and directly read business source files.
+
+Minimum shape:
+
+```json
+{
+  "project_type": "grid_storage",
+  "critical_files": [
+    {
+      "doc_class": "feasibility",
+      "file": "20260226 惠来储能站可研报告（30亩）合稿 V10.pdf",
+      "read_method": "pdftotext|textutil|xlsx|manual_excerpt|ocr|vision",
+      "read_status": "read|partial|failed|skipped",
+      "excerpts_count": 0,
+      "business_fields_found": ["项目规模", "接入节点"],
+      "business_fields_missing": ["收益测算表"],
+      "used_in_sections": ["4", "6"]
+    }
+  ]
+}
+```
+
+Required critical file classes for `grid_storage` standard mode:
+
+```text
+filing
+feasibility
+grid_access_report
+grid_approval
+one_line_diagram
+operator_contract
+policy_rule
+credit_report
+guarantee_material
+benchmark_reference
+```
+
+Field rules:
+
+| Field | Rule |
+|---|---|
+| `read_method` | Use the actual method used by the agent: `pdftotext`, `textutil`, `xlsx`, `manual_excerpt`, `ocr`, `vision`, or another concrete extractor. |
+| `read_status` | `read` means enough business fields were extracted for the relevant report section; `partial` means report wording must include missing fields. |
+| `business_fields_found` | Concrete business fields such as 接入节点, N-1, 年保障基准值, 直接债务余额. |
+| `business_fields_missing` | Concrete missing business fields carried into Section 10-12 and module partial states. |
+| `used_in_sections` | Report section numbers where the file's facts were used. |
+
+## source_excerpt_index.jsonl
+
+Optional but recommended source-reading evidence ledger. One excerpt per line:
+
+```json
+{
+  "excerpt_id": "SRC-001",
+  "file": "",
+  "doc_class": "",
+  "read_method": "",
+  "page_or_location": "",
+  "excerpt": "",
+  "business_fields": [],
+  "used_in_sections": []
 }
 ```
 
@@ -517,7 +605,10 @@ Minimum shape:
       "expected_outputs": [
         "modules/grid_access/access_extract.md",
         "modules/grid_access/grid_access_facts.json",
-        "modules/grid_access/constraint_indicators.csv"
+        "modules/grid_access/constraint_indicators.csv",
+        "modules/grid_access/c1_support_assessment.json",
+        "modules/grid_access/c1_scenario_matrix.csv",
+        "modules/grid_access/c1_summary.md"
       ],
       "blockers": []
     },
@@ -573,6 +664,85 @@ Minimum shape:
 ```
 
 Confidence values: `high`, `medium`, `low`.
+
+## grid_access C1 artifacts
+
+`grid_access_c1.py` consumes normalized `modules/grid_access/grid_access_facts.json` rows and writes three optional artifacts. Old runs remain readable when these files are absent; report fusion then shows the A-level access facts and `c1_status=not_run`.
+
+The normalized access input preserves source order and method boundaries:
+
+```json
+{
+  "source_native_headers": ["满功率放电", "满功率充电"],
+  "scenario_inventory": {"status": "partial", "items": []},
+  "scenario_rows": [],
+  "narrative_claims": [],
+  "source_conflicts": []
+}
+```
+
+Controlled status values:
+
+```text
+support_status: supported | unsupported
+coverage_status: complete | partial | not_assessed
+reconciliation_status: clear | conflicted | not_assessed
+```
+
+`c1_support_assessment.json` minimum shape:
+
+```json
+{
+  "schema_version": "grid_access_c1.v1",
+  "source_hash": "sha256:...",
+  "source_reading_manifest_hash": "sha256:...",
+  "support_status": "supported",
+  "coverage_status": "partial",
+  "reconciliation_status": "clear",
+  "threshold": "medium",
+  "gate_results": {},
+  "comparison_set": [],
+  "scenario_inventory": [],
+  "coverage": {},
+  "blockers": [],
+  "excluded_rows": [],
+  "source_conflicts": [],
+  "evidence_ids": [],
+  "clarification_requests": [],
+  "takeaway_candidates": []
+}
+```
+
+The medium gate names are `equipment_or_section_limit`, `scenario_identity`, `comparable_operating_points`, `action_labels`, `compatible_units`, `evidence_traceability`, and `materiality`. The calculation uses Decimal source values, positive `limit_mw`, absolute monitored values for thermal loading, `headroom_mw=limit_mw-abs(monitored_value_mw)`, and source-resolution tolerance for the physical status.
+
+`c1_scenario_matrix.csv` columns:
+
+```text
+scenario_id,year,season,operation_mode,outage_equipment,monitored_object,
+monitored_object_type,constraint_layer,analysis_method,limit_basis,action,
+storage_power_mw,monitored_value_type,monitored_value_mw,limit_mw,
+source_resolution_mw,boundary_tolerance_mw,reported_utilization_pct,
+calculated_utilization_pct,utilization_rounding_consistent,headroom_mw,
+reported_constraint_value_mw,constraint_value_semantics,
+normalized_restricted_power_mw,physical_status,flow_direction,comparison_basis,
+endpoint_loading_difference_mw,storage_action_swing_mw,endpoint_order,
+charge_vs_baseline_mw,discharge_vs_baseline_mw,action_effect,evidence_id,
+pdf_page,printed_page,source_locator,source_conflict
+```
+
+Raw source utilization and recalculated utilization remain separate. An explicit restricted-power field and a signed constraint margin remain separate through normalization; a negative margin becomes restricted power only when `constraint_value_semantics=negative_means_restricted`.
+
+## report_fusion business QA artifacts
+
+`report_fusion.py` keeps technical reading work and customer-facing business questions separate. `read_completeness_matrix.csv` and `vision_jobs.jsonl` remain the complete technical queue. The fusion layer writes:
+
+```text
+modules/report_fusion/project_qa_checklist.md
+modules/report_fusion/project_qa_checklist.csv
+modules/report_fusion/project_qa_generation_summary.json
+```
+
+`project_qa_generation_summary.json` records `technical_matrix_gap_rows`, `technical_unfinished_vision_jobs`, `technical_raw_record_count`, `technical_unique_file_count`, `technical_duplicate_record_count`, `technical_work_item_count`, `business_candidate_file_count`, `business_candidate_job_count`, `business_qa_count`, and `merged_and_filtered_item_count`. The raw technical count is the sum of file-level matrix gaps and unfinished page/route jobs. The unique technical count deduplicates those records by source file; the duplicate count makes the overlap between the two ledgers visible. Business QA rows are grouped by a controlled business package such as `credit`, `operation_contract`, `site_contract`, `financial_model`, or `revenue_recheck`; multiple missing fields from one file become one business question, and related files in the same package are listed in `source_files`. Customer-facing Markdown uses `qa_type_label` and the business question; machine type values remain CSV metadata.
 
 ## facts.jsonl
 
@@ -809,3 +979,51 @@ risk_id,category,risk_point,trigger_basis,impact,recommended_action,fact_ids,evi
 ```
 
 Each risk row must have `evidence_ids` or a concrete `trigger_basis` explaining the missing source.
+
+## Report fusion v2 context
+
+`scripts/report_fusion_context.py` exposes the versioned fusion seam:
+
+```text
+load_fusion_context(run_dir, project_name) -> FusionContextResult
+```
+
+The result carries `status=ready|partial|blocked|invalid`, diagnostics, and a
+`FusionContext` whose every domain has the following fields:
+
+```json
+{
+  "status": "ready|partial|missing|invalid|stale",
+  "claim_policy": "strong_claims_allowed|positive_claims_only|scoped_claims_required|technical_failure_only",
+  "facts": [],
+  "gaps": [],
+  "conflicts": [],
+  "source_refs": []
+}
+```
+
+The v2 context keeps `project`, `parties`, `assets`, `feasibility`,
+`grid_access`, `revenue`, `operator`, `credit`, `policy`, `risks`, `qa`, and
+`module_gaps` explicit. `read.source_manifest` and
+`read.completeness_matrix` remain separate from business facts. The context
+also contains an evidence registry with canonical `F-xxx`/`E-xxx` records and
+aliases for module-local IDs.
+
+Risk adapters normalize both schemas into:
+
+```text
+risk_point, impact, recommended_action, fact_ids, evidence_ids, status
+```
+
+The C1 context comparison key is the ordered tuple:
+
+```text
+scenario_id, monitored_object, monitored_object_type, constraint_layer,
+analysis_method, limit_basis, monitored_value_type, source_locator
+```
+
+C1 freshness is checked against the current `grid_access_facts.json` content
+and the current `source_reading_manifest.json` hash recorded in
+`source_reading_manifest_hash`. A stale artifact remains available for
+diagnostics but its rows do not enter the customer report. Legacy artifacts
+without a hash remain readable with scoped wording.

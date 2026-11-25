@@ -1,22 +1,44 @@
 #!/usr/bin/env python3
+"""CLI and persistence boundary for lease-project-scan report fusion v2."""
+
+from __future__ import annotations
+
 import argparse
 import csv
 import json
 import re
+import sys
 from pathlib import Path
+from typing import Any, Mapping
 
 
-READ_MATRIX = "read_completeness_matrix.csv"
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from report_fusion_context import (  # noqa: E402
+    BUSINESS_INPUTS,
+    READ_MATRIX,
+    SOURCE_MANIFEST,
+    has_business_inputs,
+    load_fusion_context,
+    missing_gate_inputs,
+    qa_generation_summary,
+    qa_rows_from_runtime,
+)
+from report_fusion_sections import ReportArtifact, md_cell, ref_link, render_report as _render_context_report  # noqa: E402
+
+
 PAGE_EVIDENCE = "page_evidence_index.csv"
 
 
-def load_csv(path: Path) -> list[dict]:
-    if not path.exists():
+def load_csv(path: Path) -> list[dict[str, str]]:
+    if not path.exists() or path.stat().st_size == 0:
         return []
-    return list(csv.DictReader(path.read_text(encoding="utf-8").splitlines()))
+    return list(csv.DictReader(path.read_text(encoding="utf-8-sig").replace("\x00", " ").splitlines()))
 
 
-def write_csv(path: Path, header: list[str], rows: list[dict]) -> None:
+def write_csv(path: Path, header: list[str], rows: list[Mapping[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=header)
@@ -25,282 +47,177 @@ def write_csv(path: Path, header: list[str], rows: list[dict]) -> None:
             writer.writerow({key: row.get(key, "") for key in header})
 
 
-def load_json(path: Path) -> dict:
-    if not path.exists():
+def load_json(path: Path) -> dict[str, Any]:
+    if not path.exists() or path.stat().st_size == 0:
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return {}
+    return value if isinstance(value, dict) else {}
 
 
-def parse_json_cell(value) -> list[str]:
+def parse_json_cell(value: Any) -> list[str]:
     if isinstance(value, list):
         return [str(item) for item in value]
     if not value:
         return []
     try:
-        parsed = json.loads(value)
+        parsed = json.loads(str(value))
     except json.JSONDecodeError:
-        return [item.strip() for item in str(value).split(";") if item.strip()]
+        return [item.strip() for item in re.split(r"[;,；，]+", str(value)) if item.strip()]
     if isinstance(parsed, list):
         return [str(item) for item in parsed]
     return [str(parsed)]
 
 
-def ref_link(ref: str) -> str:
-    ref = (ref or "").strip()
-    if re.fullmatch(r"[FE]-\d{3}", ref):
-        return f"[{ref}](#{ref.lower()})"
-    return ref
-
-
-def normalize_calculated(value) -> str:
-    if value is True:
-        return "✓"
-    if value is False or value is None:
-        return "-"
-    text = str(value).strip()
-    if text in {"✓", "是", "有", "已测算", "测算", "作为主收益"}:
-        return "✓"
-    if "未" in text or text in {"-", "无", "否"}:
-        return "-"
-    return "✓" if text else "-"
-
-
-def normalize_treatment(value) -> str:
-    text = str(value or "").strip()
-    return text.replace("暂无法判断", "无法判断")
-
-
-def load_revenue_rows(run_dir: Path) -> list[dict]:
-    payload = load_json(run_dir / "modules" / "feasibility" / "revenue_audit.json")
-    raw_rows = payload.get("revenue_assumptions") or payload.get("rows") or []
-    rows = []
-    for row in raw_rows:
-        item = row.get("item") or row.get("收益项") or row.get("revenue_item") or ""
-        calculated = row.get("file_calculated", row.get("文件是否测算", row.get("可研是否测算")))
-        basis = row.get("file_basis") or row.get("文件口径") or row.get("可研测算口径") or ""
-        treatment = row.get("model_treatment") or row.get("模型处理") or row.get("处理建议") or ""
-        reference = row.get("reference") or row.get("benchmark_reference") or row.get("证据索引") or ""
-        if item:
-            rows.append(
-                {
-                    "item": item,
-                    "file_calculated": normalize_calculated(calculated),
-                    "file_basis": basis,
-                    "model_treatment": normalize_treatment(treatment),
-                    "reference": reference,
-                }
-            )
-    return rows
-
-
-def load_benchmark_rows(run_dir: Path) -> list[dict]:
-    payload = load_json(run_dir / "modules" / "policy" / "province_benchmark_data.json")
-    if not payload.get("same_province_xls_pdf_hit"):
-        return []
-    return payload.get("multi_source_revenue_comparison", [])
-
-
-def evidence_map(evidence_rows: list[dict]) -> dict[str, dict]:
-    mapped = {}
-    for index, row in enumerate(evidence_rows, start=1):
-        mapped[f"F-{index:03d}"] = row
-    return mapped
-
-
 def collect_references(report_body: str) -> set[str]:
-    return set(re.findall(r"\[([FE]-\d{3})\]\(#[fe]-\d{3}\)", report_body))
+    return set(re.findall(r"\[([FE]-\d{3,})\]\(#[fe]-\d{3,}\)", report_body))
 
 
-def qa_rows_from_runtime(run_dir: Path, matrix_rows: list[dict], run_status: dict) -> list[dict]:
-    rows = []
-    for matrix in matrix_rows:
-        missing = parse_json_cell(matrix.get("critical_fields_missing", ""))
-        permission = matrix.get("report_permission", "")
-        if permission not in {"scoped_claims_required", "technical_failure_only"} and not missing:
-            continue
-        rows.append(
-            {
-                "qa_id": f"QA-{len(rows) + 1:03d}",
-                "qa_type": "ocr_gap",
-                "file_id": matrix.get("file_id", ""),
-                "source_file": matrix.get("path") or matrix.get("file_name", ""),
-                "question": f"请补充或确认：{matrix.get('file_name', '')} 中的 {', '.join(missing) or '关键字段'}。",
-                "blocking_fields": json.dumps(missing, ensure_ascii=False),
-                "owner_hint": "客户/电网/运营方",
-                "priority": "P0" if matrix.get("critical_doc_class") == "grid_access_opinion" else "P1",
-                "reference": "F-001",
-            }
-        )
-    for job in run_status.get("unfinished_jobs", []):
-        fields = job.get("blocking_fields") or []
-        rows.append(
-            {
-                "qa_id": f"QA-{len(rows) + 1:03d}",
-                "qa_type": "unfinished_vision_job",
-                "file_id": job.get("file_id", ""),
-                "source_file": job.get("source_file", ""),
-                "question": f"完成 {job.get('source_file', '')} 第 {job.get('page_range', '')} 页 OCR/视觉核验。",
-                "blocking_fields": json.dumps(fields, ensure_ascii=False),
-                "owner_hint": "内部复核",
-                "priority": "P0",
-                "reference": "F-001",
-            }
-        )
-    return rows
+def evidence_map(evidence_rows: list[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
+    """Compatibility helper retained for callers of the previous fusion script."""
+
+    return {f"F-{index:03d}": row for index, row in enumerate(evidence_rows, 1)}
 
 
-def write_qa_artifacts(run_dir: Path, qa_rows: list[dict]) -> None:
-    qa_dir = run_dir / "modules" / "report_fusion"
+def load_c1_artifacts(run_dir: Path) -> dict[str, Any]:
+    c1_dir = Path(run_dir) / "modules" / "grid_access"
+    assessment_path = c1_dir / "c1_support_assessment.json"
+    matrix_path = c1_dir / "c1_scenario_matrix.csv"
+    summary_path = c1_dir / "c1_summary.md"
+    present = any(path.exists() for path in [assessment_path, matrix_path, summary_path])
+    return {
+        "present": present,
+        "assessment": load_json(assessment_path),
+        "rows": load_csv(matrix_path),
+        "summary": summary_path.read_text(encoding="utf-8") if summary_path.exists() else "",
+    }
+
+
+def write_blocked_status(run_dir: Path) -> None:
+    run_dir = Path(run_dir)
+    stale_report = run_dir / "重点核验报告.md"
+    payload = {
+        "status": "blocked_missing_business_inputs",
+        "reason": "report fusion 只合并业务抽取产物；OCR/preflight 台账需要先经过直接源文件阅读和业务字段结构化。",
+        "existing_report_status": "stale_invalid" if stale_report.exists() else "absent",
+        "required_next_inputs": [SOURCE_MANIFEST, *BUSINESS_INPUTS],
+        "missing_gate_inputs": missing_gate_inputs(run_dir),
+        "next_step": "Return to agent source reading, read the source files directly, build business extraction artifacts, then rerun report fusion.",
+    }
+    (run_dir / "report_fusion_blocked.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _write_qa_artifacts(run_dir: Path, rows: list[Mapping[str, Any]], summary: Mapping[str, Any]) -> None:
+    qa_dir = Path(run_dir) / "modules" / "report_fusion"
     qa_dir.mkdir(parents=True, exist_ok=True)
-    header = ["qa_id", "qa_type", "file_id", "source_file", "question", "blocking_fields", "owner_hint", "priority", "reference"]
-    write_csv(qa_dir / "project_qa_checklist.csv", header, qa_rows)
-    lines = ["# Project QA Checklist", "", "| ID | 类型 | 文件 | 问题 | 优先级 | reference |", "| :--- | :--- | :--- | :--- | :--- | :--- |"]
-    for row in qa_rows:
+    header = [
+        "qa_id",
+        "qa_type",
+        "qa_type_label",
+        "business_package",
+        "file_id",
+        "source_file",
+        "source_files",
+        "question",
+        "business_question",
+        "blocking_fields",
+        "owner_hint",
+        "priority",
+        "technical_job_count",
+        "source_file_count",
+        "reference",
+        "evidence_ids",
+        "risk_ids",
+        "gap_ids",
+        "request_key",
+    ]
+    write_csv(qa_dir / "project_qa_checklist.csv", header, rows)
+    (qa_dir / "project_qa_generation_summary.json").write_text(json.dumps(dict(summary), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    lines = [
+        "# 项目级业务 QA 清单",
+        "",
+        "本清单面向客户经理和业务核验。逐页 OCR/视觉任务仍保留在 `vision_jobs.jsonl`，技术任务数量与业务 QA 数量分开统计。",
+        "",
+        "## 生成摘要",
+        "",
+        f"- 技术读取矩阵缺口：{summary.get('technical_matrix_gap_rows', 0)} 条。",
+        f"- 未闭合 OCR/视觉任务：{summary.get('technical_unfinished_vision_jobs', 0)} 项。",
+        f"- 技术读取记录：{summary.get('technical_raw_record_count', 0)} 条；按资料文件去重后：{summary.get('technical_unique_file_count', 0)} 个技术工作项。",
+        f"- 两张技术台账重复对应：{summary.get('technical_duplicate_record_count', 0)} 条；这些记录属于同一批资料的不同处理阶段。",
+        f"- 业务关键资料文件：{summary.get('business_candidate_file_count', 0)} 份；合并后业务 QA：{summary.get('business_qa_count', 0)} 项。",
+        f"- 技术工作项归并为业务 QA 后减少：{summary.get('merged_and_filtered_item_count', 0)} 项。",
+        "- 处理口径：读取矩阵记录文件级缺口，vision_jobs记录页面/路线任务；两者先按资料文件去重，再把同一资料包的多个字段缺口合并为一个业务问题。普通文件、历史模板和重复技术任务不进入本清单。",
+        "",
+        "## 业务问题",
+        "",
+        "| ID | 类型 | 资料包/代表文件 | 业务核验问题 | 责任方 | 优先级 | reference |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for row in rows:
         lines.append(
-            f"| {row['qa_id']} | {row['qa_type']} | {row['source_file']} | {row['question']} | {row['priority']} | {ref_link(row['reference'])} |"
+            f"| {row.get('qa_id', '')} | {row.get('qa_type_label', '业务补材料/核验')} | {row.get('source_file', '')} | {row.get('business_question') or row.get('question', '')} | {row.get('owner_hint', '')} | {row.get('priority', '')} | {ref_link(row.get('reference', ''))} |"
         )
     (qa_dir / "project_qa_checklist.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def revenue_table(rows: list[dict]) -> list[str]:
-    lines = [
-        "| 收益项 | 文件是否测算 | 文件口径 | 模型处理 | reference |",
-        "| :--- | :---: | :--- | :--- | :--- |",
-    ]
-    if not rows:
-        lines.append("| - | - | 未定位结构化收益测算。 | 无法判断 | - |")
-        return lines
-    for row in rows:
-        lines.append(
-            f"| {row['item']} | {row['file_calculated']} | {row['file_basis']} | {row['model_treatment']} | {ref_link(row['reference'])} |"
-        )
-    return lines
+def write_qa_artifacts(run_dir: Path, rows: list[Mapping[str, Any]], summary: Mapping[str, Any] | None = None) -> None:
+    """Public persistence helper kept for legacy callers."""
+
+    _write_qa_artifacts(run_dir, rows, summary or {})
 
 
-def benchmark_table(rows: list[dict]) -> list[str]:
-    lines = [
-        "| 参考来源 | 规模口径 | 总收益 | 收益结构 | 对本项目提示 | reference |",
-        "| :--- | :--- | :--- | :--- | :--- | :--- |",
-    ]
-    for row in rows:
-        lines.append(
-            f"| {row.get('source_label', '')} | {row.get('scale', '')} | {row.get('total_revenue', '')} | {row.get('revenue_structure', '')} | {row.get('project_hint', '')} | {ref_link(row.get('reference', ''))} |"
-        )
-    return lines
+def render_report(run_or_context: Any, project_name: str | None = None) -> str | ReportArtifact:
+    """Compatibility entry point plus the v2 pure renderer adapter.
+
+    New code should call ``report_fusion_sections.render_report(context)`` and
+    receive a ``ReportArtifact``.  Existing callers can still pass a run path
+    and receive the Markdown string that the old script returned.
+    """
+
+    if isinstance(run_or_context, (str, Path)):
+        result = load_fusion_context(Path(run_or_context), project_name or "项目")
+        if result.status == "blocked":
+            return ""
+        return _render_context_report(result.context).markdown
+    return _render_context_report(run_or_context)
 
 
-def risk_rows(run_dir: Path, qa_rows: list[dict]) -> list[dict]:
-    rows = load_csv(run_dir / "risk_register.csv")
-    if rows:
-        return rows
-    generated = []
-    for row in qa_rows:
-        generated.append(
-            {
-                "risk_fact": f"{row['source_file']} 仍有 {row['blocking_fields']} 未闭合。",
-                "lease_debt_impact": "关键文件读取未闭合时，项目第一还款来源和关键运营条件只能作范围判断。",
-                "action": row["question"],
-                "reference": row.get("reference", ""),
-            }
-        )
-    return generated
+def render_report_artifact(context: Any) -> ReportArtifact:
+    return _render_context_report(context)
 
 
-def evidence_index_lines(evidence: dict[str, dict], required_refs: set[str]) -> list[str]:
-    lines = ["## 证据索引", ""]
-    for ref in sorted(required_refs):
-        if ref.startswith("F-") and ref in evidence:
-            row = evidence[ref]
-            excerpt = row.get("ocr_text_excerpt") or row.get("locator_text") or ""
-            lines.extend(
-                [
-                    f"### {ref}",
-                    "",
-                    f"{row.get('file_name', '')}，第 {row.get('page_no', '')} 页，{excerpt}",
-                    "",
-                ]
-            )
-        else:
-            lines.extend([f"### {ref}", "", "模块引用，未在页级证据中展开。", ""])
-    return lines
-
-
-def render_report(run_dir: Path, project_name: str) -> str:
-    matrix_rows = load_csv(run_dir / READ_MATRIX)
-    page_evidence_rows = load_csv(run_dir / PAGE_EVIDENCE)
-    run_status = load_json(run_dir / "run_status.json")
-    qa_rows = qa_rows_from_runtime(run_dir, matrix_rows, run_status)
-    write_qa_artifacts(run_dir, qa_rows)
-
-    revenue_rows = load_revenue_rows(run_dir)
-    benchmark_rows = load_benchmark_rows(run_dir)
-    risks = risk_rows(run_dir, qa_rows)
-    evidence = evidence_map(page_evidence_rows)
-
-    lines = [
-        f"# {project_name}重点核验报告",
-        "",
-        f"状态：{run_status.get('report_stage_recommendation', 'final')}",
-        "",
-        "## 1. 文件读取情况",
-        "",
-    ]
-    if qa_rows:
-        lines.append(f"存在 {len(qa_rows)} 项待读取/待确认事项，详见 [project_qa_checklist.md](modules/report_fusion/project_qa_checklist.md)。[F-001](#f-001)")
-    else:
-        lines.append("关键文件读取状态未触发 QA。")
-
-    lines.extend(
-        [
-            "",
-            "## 6. 收益模式与测算复核",
-            "",
-        ]
-    )
-    if benchmark_rows:
-        lines.extend(
-            [
-                "### 6.1 多来源收益对照表（弱证据）",
-                "",
-                *benchmark_table(benchmark_rows),
-                "",
-            ]
-        )
-    lines.extend(
-        [
-            "### 6.2 收益假设处理表",
-            "",
-            *revenue_table(revenue_rows),
-            "",
-            "## 10. 风险提示与待核验项",
-            "",
-            "风险事实 -> 租赁债权影响 -> 可执行核验动作",
-            "",
-            "| 风险事实 | 租赁债权影响 | 可执行核验动作 | reference |",
-            "| :--- | :--- | :--- | :--- |",
-        ]
-    )
-    for risk in risks:
-        lines.append(
-            f"| {risk.get('risk_fact', '')} | {risk.get('lease_debt_impact', '')} | {risk.get('action', '')} | {ref_link(risk.get('reference', ''))} |"
-        )
-
-    body = "\n".join(lines) + "\n"
-    required_refs = collect_references(body)
-    return body + "\n" + "\n".join(evidence_index_lines(evidence, required_refs)) + "\n"
+def _persist(run_dir: Path, result: Any, artifact: ReportArtifact) -> None:
+    context = result.context
+    run_dir = Path(run_dir)
+    (run_dir / "重点核验报告.md").write_text(artifact.markdown, encoding="utf-8")
+    _write_qa_artifacts(run_dir, context.qa, context.read.get("qa_summary", {}))
+    (run_dir / "report_fusion_context.json").write_text(json.dumps(context.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    diagnostics = {
+        "schema_version": "lease_report_fusion.v2",
+        "status": result.status,
+        "diagnostics": [item.to_dict() if hasattr(item, "to_dict") else dict(item) for item in result.diagnostics],
+        "freshness": context.freshness,
+    }
+    (run_dir / "report_fusion_diagnostics.json").write_text(json.dumps(diagnostics, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Fuse lease-project-scan module outputs into a deterministic report.")
+    parser = argparse.ArgumentParser(description="Fuse lease-project-scan module outputs into a deterministic v2 report.")
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--project-name", default="项目")
     args = parser.parse_args()
 
-    report = render_report(args.run, args.project_name)
-    (args.run / "重点核验报告.md").write_text(report, encoding="utf-8")
+    if not has_business_inputs(args.run):
+        write_blocked_status(args.run)
+        return 2
+    result = load_fusion_context(args.run, args.project_name)
+    if result.status == "blocked":
+        write_blocked_status(args.run)
+        return 2
+    artifact = _render_context_report(result.context)
+    _persist(args.run, result, artifact)
     return 0
 
 

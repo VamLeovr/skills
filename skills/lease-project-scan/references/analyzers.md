@@ -206,6 +206,9 @@ Extract:
 - power quality
 - AGC/AVC access
 - limit-charge, limit-discharge, or limit-AGC scenarios
+- supply area, monitored object, constraint layer, and calculation method
+- source-native flow/limit fields, scenario identity, action labels, and page/table locators
+- adjacent narrative claims and source conflicts that can change the operating envelope
 
 Outputs:
 
@@ -216,7 +219,26 @@ modules/grid_access/
   constraint_indicators.csv
   shared_facility_impact.csv
   shared_facility_questions.md
+  c1_support_assessment.json
+  c1_scenario_matrix.csv
+  c1_summary.md
 ```
+
+The access analyzer owns A's normalized input. When `scenario_rows` contain a valid comparison set, run:
+
+```bash
+python3 scripts/grid_access_c1.py --run <run_dir>
+```
+
+C1 uses the selected `medium` threshold. It reports `support_status`, `coverage_status`, and `reconciliation_status` separately. The source report remains the authority for raw values and source semantics; C1 owns only deterministic recalculation, comparison, ranking, and artifact generation.
+
+`grid_access_facts.json` may carry:
+
+```text
+scenario_inventory, scenario_rows, narrative_claims, source_conflicts, source_hash
+```
+
+Each `scenario_rows` item should include scenario identity, action, storage power, monitored value/type, positive limit, constraint layer, analysis method, compatible units, and either an evidence ID or page/table locator.
 
 `constraint_indicators.csv` columns:
 

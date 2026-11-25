@@ -57,16 +57,6 @@ CLASS_RULES = [
         ["接入点", "升压站", "送出线路", "电压等级", "容量"],
     ),
     (
-        "compliance_pack",
-        ["合规", "纳规", "入库", "建设计划", "备案", "复函", "自然资源", "消防", "环评", "安评", "水保"],
-        ["文件名称", "发文主体", "时间", "项目名称"],
-    ),
-    (
-        "certificate_bundle",
-        ["不动产", "产权", "土地", "证照", "营业执照", "许可证"],
-        ["权利人", "坐落", "用途", "面积", "期限"],
-    ),
-    (
         "credit_report",
         ["征信", "信用报告"],
         ["主体", "报告日期", "债务余额", "或有负债", "逾期"],
@@ -81,6 +71,22 @@ CLASS_RULES = [
         ["可研", "测算", "收益", "模型"],
         ["收益项", "金额", "公式", "引用期间"],
     ),
+    (
+        "certificate_bundle",
+        ["不动产", "产权", "土地证", "证照", "营业执照", "许可证"],
+        ["权利人", "坐落", "用途", "面积", "期限"],
+    ),
+    (
+        "compliance_pack",
+        [
+            "合规", "纳规", "入库", "建设计划", "建设依据", "备案", "复函",
+            "自然资源", "用地预审", "选址意见", "土地预审", "核准批复",
+            "核准", "消防", "环评", "安评", "水保", "水土保持", "防洪",
+            "压覆矿", "社会稳定", "文物核查", "武装部", "交通局", "农业农村局",
+            "文旅局", "开发建设通知",
+        ],
+        ["文件名称", "发文主体", "时间", "项目名称"],
+    ),
 ]
 
 FIELD_PATTERNS = {
@@ -90,6 +96,11 @@ FIELD_PATTERNS = {
     "接入点": [r"接入[\u4e00-\u9fa5A-Za-z0-9]+(?:站|变|升压站)"],
     "电压等级": [r"\d{2,3}\s*(?:kV|KV|千伏)"],
     "容量": [r"\d+(?:\.\d+)?\s*(?:MW|兆瓦|MWh|兆瓦时)"],
+    "权利人": [r"权利人[为：:\s]*[\u4e00-\u9fa5A-Za-z0-9（）()]+", r"权利人为[\u4e00-\u9fa5A-Za-z0-9（）()]+"],
+    "坐落": [r"坐落[于：:\s]*[\u4e00-\u9fa5A-Za-z0-9（）()]+", r"坐落于[\u4e00-\u9fa5A-Za-z0-9（）()]+"],
+    "用途": [r"用途[为：:\s]*[\u4e00-\u9fa5A-Za-z0-9（）()]+"],
+    "面积": [r"\d+(?:\.\d+)?\s*(?:平方米|㎡|亩)"],
+    "期限": [r"(?:期限|使用期限|终止日期)[为：:\s]*[0-9年月日至\-—]+"],
 }
 
 MIXED_HINTS = ["详见附件", "见附图", "如下图", "扫描件", "盖章", "附件页", "取得批复", "已取得意见"]
@@ -151,11 +162,15 @@ def read_probe_text(path: Path, max_bytes: int = 262_144) -> tuple[str, str]:
         return "", "failed"
     if not raw:
         return "", "empty"
-    text = raw.decode("utf-8", errors="ignore")
+    text = sanitize_text(raw.decode("utf-8", errors="ignore"))
     if text.strip():
         return text, "succeeded"
-    latin = raw.decode("latin-1", errors="ignore")
+    latin = sanitize_text(raw.decode("latin-1", errors="ignore"))
     return latin, "partial" if latin.strip() else "empty"
+
+
+def sanitize_text(value: str) -> str:
+    return str(value).replace("\x00", " ")
 
 
 def estimate_page_count(path: Path, text: str) -> int:
@@ -199,6 +214,11 @@ def missing_fields(expected: list[str], found: list[str]) -> list[str]:
         "接入点": {"接入点"},
         "电压等级": {"电压等级"},
         "容量": {"容量"},
+        "权利人": {"权利人"},
+        "坐落": {"坐落"},
+        "用途": {"用途"},
+        "面积": {"面积"},
+        "期限": {"期限"},
     }
     found_set = set(found)
     for field in expected:
@@ -315,8 +335,13 @@ def route_available(registry: dict, route_name: str) -> bool:
     route = registry.get("routes", {}).get(route_name, {})
     if not route:
         return route_name == "model_vision"
-    if route.get("available") is False:
-        return False
+    # The boolean availability flag is the healthcheck contract.  Older or
+    # hand-authored registries may omit it, so retain status-based fallback
+    # handling only for those records.  This also lets a caller explicitly
+    # re-enable a route in a fixture or refreshed registry without having to
+    # rewrite a stale diagnostic status from an earlier probe.
+    if "available" in route:
+        return bool(route.get("available"))
     return route.get("last_probe_status") not in {"missing", "failed", "failed_recently", "degraded"}
 
 
@@ -451,6 +476,14 @@ def main() -> int:
     registry["quick_probe"] = probe
     (args.out / "ocr_capability_registry.json").write_text(
         json.dumps(registry, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    (args.out / "ocr_registry_snapshot.json").write_text(
+        json.dumps(registry, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    (args.out / "quick_probe_result.json").write_text(
+        json.dumps(probe, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
 
@@ -682,7 +715,8 @@ def main() -> int:
     run_status = {
         "run_mode": args.mode,
         "report_stage_recommendation": "partial_final" if partial_files else "final",
-        "registry_snapshot_path": str(args.out / "ocr_capability_registry.json"),
+        "registry_snapshot_path": str(args.out / "ocr_registry_snapshot.json"),
+        "quick_probe_result_path": str(args.out / "quick_probe_result.json"),
         "registry_cache_status": registry["registry_cache_status"],
         "quick_probe": probe,
         "project_preflight": {

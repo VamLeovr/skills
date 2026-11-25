@@ -11,6 +11,7 @@ MODULE_BUDGETS = {
         "ocr_execution": 90,
         "policy": 60,
         "benchmark": 20,
+        "grid_access_c1": 60,
         "report_fusion": 60,
     },
     "standard": {
@@ -18,6 +19,7 @@ MODULE_BUDGETS = {
         "ocr_execution": 240,
         "policy": 180,
         "benchmark": 60,
+        "grid_access_c1": 120,
         "report_fusion": 120,
     },
     "deep": {
@@ -25,6 +27,7 @@ MODULE_BUDGETS = {
         "ocr_execution": 600,
         "policy": 600,
         "benchmark": 120,
+        "grid_access_c1": 240,
         "report_fusion": 240,
     },
 }
@@ -126,7 +129,7 @@ def main() -> int:
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--mode", choices=["quick_takeaway", "standard", "deep"], default="standard")
     parser.add_argument("--init", action="store_true")
-    parser.add_argument("--module", choices=["preflight", "ocr_execution", "policy", "benchmark", "report_fusion"])
+    parser.add_argument("--module", choices=["preflight", "ocr_execution", "policy", "benchmark", "grid_access_c1", "report_fusion"])
     parser.add_argument("--status", choices=["pending", "running", "completed", "partial", "failed", "skipped_budget", "blocked_by_missing_input"])
     parser.add_argument("--duration-seconds", type=float, default=0.0)
     parser.add_argument("--partial-reason", default="")

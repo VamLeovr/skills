@@ -38,6 +38,8 @@ REQUIRED_ARTIFACTS = {
     "run_status.json",
     "processing_log.json",
     "ocr_capability_registry.json",
+    "ocr_registry_snapshot.json",
+    "quick_probe_result.json",
 }
 
 
@@ -136,6 +138,42 @@ class OcrRuntimeTest(unittest.TestCase):
             self.assertEqual(status["run_mode"], "standard")
             self.assertEqual(status["project_preflight"]["status"], "completed")
             self.assertGreaterEqual(status["project_preflight"]["files_indexed"], 3)
+            self.assertEqual(status["registry_snapshot_path"], str(run_dir / "ocr_registry_snapshot.json"))
+            self.assertEqual(status["quick_probe_result_path"], str(run_dir / "quick_probe_result.json"))
+            quick_probe = json.loads((run_dir / "quick_probe_result.json").read_text(encoding="utf-8"))
+            self.assertTrue(quick_probe["attempted"])
+
+    def test_preflight_sanitizes_nul_bytes_from_csv_artifacts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            registry_path = tmp_path / "registry.json"
+            project = tmp_path / "project"
+            run_dir = tmp_path / "run"
+            access_dir = project / "接入系统资料"
+            access_dir.mkdir(parents=True)
+            (access_dir / "接入意见扫描件.pdf").write_bytes(
+                "接入系统方案\n项目接入新西殿500kV变电站，送出线路π接辛庄。".encode("utf-8") + b"\x00\x00"
+            )
+            write_registry(registry_path)
+
+            result = run_script(
+                PREFLIGHT,
+                "--project",
+                str(project),
+                "--out",
+                str(run_dir),
+                "--mode",
+                "standard",
+                "--registry",
+                str(registry_path),
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for artifact in ["page_evidence_index.csv", "read_completeness_matrix.csv"]:
+                raw = (run_dir / artifact).read_bytes()
+                self.assertNotIn(b"\x00", raw, artifact)
+                rows = list(csv.DictReader((run_dir / artifact).read_text(encoding="utf-8").splitlines()))
+                self.assertTrue(rows)
 
     def test_preflight_flags_wps_grid_access_opinion_for_vision(self):
         with tempfile.TemporaryDirectory() as tmp:

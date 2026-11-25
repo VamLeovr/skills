@@ -1,0 +1,68 @@
+{
+  "project_scale": "50MW/100MWh",
+  "access_items": [
+    {
+      "item": "接入节点",
+      "located_info": "项目接入110kV北湾站，送出线路约1.2km。",
+      "risk_meaning": "接入节点和送出线路共同决定调度、计量与运行边界。",
+      "evidence_id": "F-101"
+    },
+    {
+      "item": "计量关口",
+      "located_info": "计量关口位于项目送出侧，需核对产权分界。",
+      "risk_meaning": "计量边界影响结算收入和运营责任。",
+      "evidence_id": "F-102"
+    }
+  ],
+  "shared_facilities": [
+    {
+      "item": "共用送出线路",
+      "located_info": "与园区既有送出线路共用通道。",
+      "impact": "共用线路检修安排可能影响可用率和运营扣减。",
+      "judgment": "需以协议、一次接线图和计量方案核实。",
+      "question": "补充共用设施协议、故障责任和调度边界。",
+      "evidence_id": "F-103"
+    }
+  ],
+  "scenario_inventory": {"status": "partial", "items": ["north-bay-summer"]},
+  "scenario_rows": [
+    {
+      "scenario_id": "north-bay-summer",
+      "year": "2028",
+      "season": "summer_peak",
+      "operation_mode": "N-1",
+      "outage_equipment": "北湾站主变",
+      "monitored_object": "北湾站主变",
+      "monitored_object_type": "transformer",
+      "constraint_layer": "station_transformer_balance",
+      "analysis_method": "load_balance",
+      "limit_basis": "主变N-1限值",
+      "action": "baseline",
+      "storage_power_mw": "0",
+      "monitored_value_type": "station_load",
+      "monitored_value_mw": "240",
+      "limit_mw": "300",
+      "evidence_id": "E-101",
+      "source_locator": "表3-1"
+    },
+    {
+      "scenario_id": "north-bay-summer",
+      "year": "2028",
+      "season": "summer_peak",
+      "operation_mode": "N-1",
+      "outage_equipment": "北湾站主变",
+      "monitored_object": "北湾站主变",
+      "monitored_object_type": "transformer",
+      "constraint_layer": "station_transformer_balance",
+      "analysis_method": "load_balance",
+      "limit_basis": "主变N-1限值",
+      "action": "charge",
+      "storage_power_mw": "50",
+      "monitored_value_type": "station_load",
+      "monitored_value_mw": "290",
+      "limit_mw": "300",
+      "evidence_id": "E-102",
+      "source_locator": "表3-1"
+    }
+  ]
+}
