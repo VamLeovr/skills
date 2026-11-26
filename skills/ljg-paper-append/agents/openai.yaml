@@ -1,0 +1,4 @@
+interface:
+  display_name: "LJG Paper Append"
+  short_description: "Append stock-baseline reasoning for paper analysis"
+  default_prompt: "Use $ljg-paper-append to analyze a paper and explicitly define stock before claiming increment."

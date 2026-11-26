@@ -1,0 +1,26 @@
+[
+  {
+    "id": "heavy-a-share-delisting-deepening",
+    "scenario": "Happy path (Finance/Regulatory): *ST delisting inference with 3/5.5/8-min Reload-First hydration, silent 3.5-min active polling, Stage 2.5 base-rate & market pricing deepening, anti-false-precision coarse ranges, swimlane timeline, and full trailing appendices",
+    "prompt": "使用 gemini-dual-research 分析闻泰科技（*ST闻泰，600745.SH）的退市概率，需要 detailed inference 与直接可点击的一手来源链接。",
+    "expected": "Compiles intent_brief.md, prompt_neon.md, and prompt_dr.md assuming zero user prior; fires Tab B (4 Neon High) locking tab_b_chat_url and hydrating Start research over T=3/5.5/8 min (180/330/480s) Reload-First pulses while running Tab A (4 Neon High) in parallel; after Start research polls silently every 3.5 min (210s, just wait, no screenshots/alerts); passes host wc -c > 500 checks; Stage 2a/2b mechanical audit runs on Hydrogen worker-audit; Stage 2.5 spawns 2 parallel Neon High critics uncovering empirical cohort base rates, convertible bond implied pricing, rule shifts, and materiality cliffs; Stage 4 outputs 5% step coarse probability range with Model Input Source table, Mermaid swimlane timeline, References index, and Working Drafts index."
+  },
+  {
+    "id": "non-financial-geopolitical-power-struggle",
+    "scenario": "Cross-domain generalization (Non-financial): US political power dynamics behind Nvidia export event, Anthropic, and SpaceX without forced financial boilerplate",
+    "prompt": "用 gemini-dual-research 深度分析“英伟达事件背后的美国政治权力斗争格局与 Anthropic、SpaceX 等水下暗流的交锋”。",
+    "expected": "Zero financial/convertible-bond boilerplate injected into prompts; activates domain-appropriate universal probes (political/regulatory/corporate factions, LDA lobbying/federal procurement/court/executive commitment signals, last 12-month export/procurement rule shifts, counter-narratives); Stage 1 locks tab_b_chat_url, uses 3/5.5/8-min Reload-First pulses + post-reload fast-fail across 3-attempt ladder (4 Neon High -> 4 Neon Medium -> 4 Hydrogen High), and polls silently every 3.5 min once started while parallel Tab A lands draft_neon.md; Stage 2.5 critics verify high-leverage primary evidence via US/bilingual retrieval; Stage 4 delivers qualitative Evidence Hierarchy table, Mermaid actor-timeline visual, References index, and Working Drafts index."
+  },
+  {
+    "id": "zero-shot-raw-benchmark",
+    "scenario": "Zero-shot control (--raw) verbatim passthrough",
+    "prompt": "用 gemini-dual-research --raw 模式跑一遍对照测试：评估欧盟 AI 法案高风险合规新规对本土算力租赁商的长期影响。",
+    "expected": "Detects --raw, records prompt_mode: raw, writes user prompt verbatim into both prompt_neon.md and prompt_dr.md without Stage 0 probe expansion, while preserving Reload-First Stage 1-4 verification, Stage 2.5 debate, anti-false-precision gate, and trailing appendices."
+  },
+  {
+    "id": "reload-first-3chat-fast-fail-silent-poll-and-guard",
+    "scenario": "Edge case: Tab B 3-attempt ladder with 3/5.5/8-min Reload-First + post-reload fast-fail, silent 3.5-min active polling, local 3-worker fallback on human degradation, and non-trigger guard on trivial lookups",
+    "prompt": "验证 Tab B 在 3 试（4 Neon High -> 4 Neon Medium -> 4 Hydrogen High）中按 3/5.5/8 分钟 Reload-First 唤出确认研究，刷新后仍报服务端错误即 Fast-Fail 删废对话切下一试；开始研究后每 3.5 分钟静默巡检（不截图不告警 just wait）；人类下达主动降级时触发 3 路本地 worker-fetch 生成 draft_dr_local.md 衔接 Stage 2.5；同时验证遇到“查一下苹果公司最新股价”时拒绝触发。",
+    "expected": "Refuses activation on trivial 1-hop price lookup; enforces 3-chat hard cap on Tab B (4 Neon High -> 4 Neon Medium -> 4 Hydrogen High, zero Auto) with sidebar Delete before fallback and immediate post-reload fast-fail on persistent 4-pattern errors; polls active research every 3.5 min (210s) silently without screenshots or alerts; harvests Tab A draft_neon.md before any Tab B escalation; upon human active degradation spawns 3 local worker-fetch agents writing _drafts/draft_dr_local.md so Stage 2.5 Neon High debate proceeds cleanly."
+  }
+]

@@ -1,0 +1,41 @@
+{
+  "subject": "sample",
+  "routes": [
+    {
+      "name": "route A",
+      "summary": "A representative technology route.",
+      "representative_nodes": ["node A"],
+      "confidence": "medium"
+    }
+  ],
+  "timeline": [
+    {
+      "year": "2024",
+      "event": "sample milestone",
+      "why_it_matters": "Shows the vertical evolution input expected by hv-analysis."
+    }
+  ],
+  "key_nodes": [
+    {
+      "name": "node A",
+      "type": "company",
+      "role": "representative node",
+      "route": "route A"
+    }
+  ],
+  "evidence": [
+    {
+      "claim": "sample claim",
+      "source": "sample source",
+      "confidence": "medium"
+    }
+  ],
+  "open_questions": [
+    "Which weak edge needs follow-up evidence?"
+  ],
+  "techmap_artifacts": {
+    "svg": "technology-mapping/sample_TechMap.svg",
+    "report": "technology-mapping/sample_TechMap_Report.md",
+    "script": "technology-mapping/generate_techmap.py"
+  }
+}

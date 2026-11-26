@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RS Orchestrator Mapping Digest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "subject",
+    "routes",
+    "timeline",
+    "key_nodes",
+    "evidence",
+    "open_questions",
+    "techmap_artifacts"
+  ],
+  "properties": {
+    "subject": {
+      "type": "string",
+      "description": "Research topic exactly as used in the output bundle."
+    },
+    "routes": {
+      "type": "array",
+      "description": "Technology route clusters from technology-mapping.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["name", "summary"],
+        "properties": {
+          "name": { "type": "string" },
+          "summary": { "type": "string" },
+          "representative_nodes": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "confidence": { "type": "string" }
+        }
+      }
+    },
+    "timeline": {
+      "type": "array",
+      "description": "Milestones for hv-analysis vertical narrative.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["year", "event", "why_it_matters"],
+        "properties": {
+          "year": { "type": "string" },
+          "event": { "type": "string" },
+          "why_it_matters": { "type": "string" }
+        }
+      }
+    },
+    "key_nodes": {
+      "type": "array",
+      "description": "Important people, companies, projects, standards, or milestones.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["name", "type", "role"],
+        "properties": {
+          "name": { "type": "string" },
+          "type": { "type": "string" },
+          "role": { "type": "string" },
+          "route": { "type": "string" }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "description": "Sources and confidence notes for claims passed to hv-analysis.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["claim", "source", "confidence"],
+        "properties": {
+          "claim": { "type": "string" },
+          "source": { "type": "string" },
+          "confidence": { "type": "string" }
+        }
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "description": "Weak edges, orphan nodes, and unresolved questions.",
+      "items": { "type": "string" }
+    },
+    "techmap_artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["svg", "report", "script"],
+      "properties": {
+        "svg": { "type": "string" },
+        "report": { "type": "string" },
+        "script": { "type": "string" }
+      }
+    }
+  }
+}
