@@ -290,6 +290,91 @@ class TestSpotPriceBacktest(unittest.TestCase):
                 res_base["scenarios"]["da_causal_baseline"]["sample_revenue_yuan"],
             )
 
+    def test_numpy_dp_fallback_enforces_cycle_cap_and_stress_one_cycle(self) -> None:
+        import builtins
+
+        real_import = builtins.__import__
+
+        def block_scipy(name, *args, **kwargs):
+            if name == "scipy" or name.startswith("scipy."):
+                raise ImportError("simulated missing scipy")
+            return real_import(name, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1) Two-cycle day with strict max_daily_cycles=0.25 (battery-side <= 10 MWh, grid-side <= 8.5 MWh)
+            two_cyc_csv = Path(tmp) / "two_cyc.csv"
+            with two_cyc_csv.open("w", encoding="utf-8-sig", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["日期", "时点", "实时出清价格"])
+                for s in range(96):
+                    p = 10.0 if 8 <= s <= 15 else (500.0 if 24 <= s <= 31 else (20.0 if 48 <= s <= 55 else (600.0 if 72 <= s <= 79 else 200.0)))
+                    w.writerow(["2026-02-01", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", p])
+
+            # 2) Flat inverted day (100 yuan/MWh all day): forced 1 cycle loses 40*100 - 34*100 = -600 yuan
+            flat_csv = Path(tmp) / "flat.csv"
+            with flat_csv.open("w", encoding="utf-8-sig", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["日期", "时点", "实时出清价格"])
+                for s in range(96):
+                    w.writerow(["2026-01-01", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", 100.0])
+
+            out_sp_2c, out_fb_2c = Path(tmp) / "sp_2c", Path(tmp) / "fb_2c"
+            out_sp_fl, out_fb_fl = Path(tmp) / "sp_fl", Path(tmp) / "fb_fl"
+            out_infeas = Path(tmp) / "fb_infeas"
+
+            res_sp_2c = spb.run_backtest(
+                two_cyc_csv, out_sp_2c, power_mw=20.0, energy_mwh=40.0, dod=1.0, eta_c=1.0, eta_d=0.85,
+                max_daily_cycles=0.25, horizon="daily_reset",
+            )
+            res_sp_fl = spb.run_backtest(
+                flat_csv, out_sp_fl, power_mw=20.0, energy_mwh=40.0, dod=1.0, eta_c=1.0, eta_d=0.85,
+                max_daily_cycles=0.25, horizon="daily_reset",
+            )
+
+            builtins.__import__ = block_scipy
+            try:
+                res_fb_2c = spb.run_backtest(
+                    two_cyc_csv, out_fb_2c, power_mw=20.0, energy_mwh=40.0, dod=1.0, eta_c=1.0, eta_d=0.85,
+                    max_daily_cycles=0.25, horizon="daily_reset",
+                )
+                res_fb_fl = spb.run_backtest(
+                    flat_csv, out_fb_fl, power_mw=20.0, energy_mwh=40.0, dod=1.0, eta_c=1.0, eta_d=0.85,
+                    max_daily_cycles=0.25, horizon="daily_reset",
+                )
+                # 3) Physically infeasible 1-cycle Stress A (1 MW / 100 MWh cannot complete 1 cycle in 24h) -> N/A
+                res_infeas = spb.run_backtest(
+                    flat_csv, out_infeas, power_mw=1.0, energy_mwh=100.0, dod=1.0, eta_c=1.0, eta_d=0.85,
+                    max_daily_cycles=1.0, horizon="daily_reset",
+                )
+            finally:
+                builtins.__import__ = real_import
+
+            self.assertEqual(res_fb_2c["solver_info"]["solver"], "numpy_dp_fallback")
+            self.assertFalse(res_fb_2c["solver_info"]["cycle_cap_unenforced"])
+            self.assertEqual(res_fb_2c["solver_info"]["cycle_cap_violations"], 0)
+            sched_fb = list(csv.DictReader((out_fb_2c / "daily_dispatch_schedule.csv").read_text(encoding="utf-8-sig").splitlines()))
+            self.assertAlmostEqual(float(sched_fb[0]["discharge_mwh"]), 8.5, places=3)
+            self.assertAlmostEqual(
+                res_fb_2c["scenarios"]["rt_upper_bound"]["sample_revenue_yuan"],
+                res_sp_2c["scenarios"]["rt_upper_bound"]["sample_revenue_yuan"],
+                places=2,
+            )
+            self.assertIn("NumPy离散DP近似", (out_fb_2c / "spot.table.md").read_text(encoding="utf-8"))
+            _assert_soc_invariants(self, res_fb_2c, out_fb_2c / "daily_dispatch_schedule.csv")
+
+            # Flat day Stress A matches SciPy exactly (-600 yuan) instead of bogus 0
+            self.assertEqual(res_fb_fl["scenarios"]["stress_a_passive_inverted"]["status"], "computed")
+            self.assertAlmostEqual(
+                res_fb_fl["scenarios"]["stress_a_passive_inverted"]["sample_revenue_yuan"],
+                res_sp_fl["scenarios"]["stress_a_passive_inverted"]["sample_revenue_yuan"],
+                places=2,
+            )
+            self.assertAlmostEqual(res_fb_fl["scenarios"]["stress_a_passive_inverted"]["sample_revenue_yuan"], -600.0, places=2)
+
+            # Infeasible 1-cycle Stress A fails closed to N/A for both Stress A and Stress B
+            self.assertEqual(res_infeas["scenarios"]["stress_a_passive_inverted"]["status"], "N/A")
+            self.assertEqual(res_infeas["scenarios"]["stress_b_assessment"]["status"], "N/A")
+
 
 if __name__ == "__main__":
     unittest.main()

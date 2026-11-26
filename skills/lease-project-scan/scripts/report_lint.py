@@ -887,6 +887,24 @@ def _check_hb6_engine_audit(
         engine_name = str(data["engine"])
         engines_checked.append(engine_name)
 
+        # Spot backtest solver integrity gate: block computed scenarios if constraints were unenforced/violated
+        s_info = data.get("solver_info")
+        if engine_name == "spot_backtest" and isinstance(s_info, dict):
+            unenforced = bool(s_info.get("cycle_cap_unenforced"))
+            viol_cnt = int(s_info.get("soc_violations") or 0) + int(s_info.get("cycle_cap_violations") or 0)
+            sc_map = data.get("scenarios") if isinstance(data.get("scenarios"), dict) else {}
+            computed_keys = [k for k, v in sc_map.items() if isinstance(v, dict) and v.get("status") == "computed"]
+            if (unenforced or viol_cnt > 0) and computed_keys:
+                issues.append(
+                    LintIssue(
+                        rule_id="HB6",
+                        rule_name="engine_value_anchor_audit",
+                        line=1,
+                        message=f"spot_backtest 存在未生效或违例约束（cycle_cap_unenforced={unenforced}, violations={viol_cnt}），禁止输出已计算情景",
+                        detail=f"受影响情景: {computed_keys}",
+                    )
+                )
+
         # 1) Table numeric multiset check
         table_file = data.get("table_file")
         if table_file:

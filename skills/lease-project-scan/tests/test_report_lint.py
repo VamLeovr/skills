@@ -642,6 +642,33 @@ class TestReportLint(unittest.TestCase):
             self.assertFalse(loaded_fail["passed"])
             self.assertEqual(loaded_fail["exit_code"], 2)
 
+    def test_hb6_blocks_spot_backtest_with_unenforced_constraints(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp_path = Path(td)
+            mod_dir = tmp_path / "modules" / "spot_backtest"
+            mod_dir.mkdir(parents=True)
+            table_md = "<!-- engine:spot_backtest -->\n| 情景 | 状态 |\n|---|---|\n| 实时上限 | 已计算 |\n<!-- /engine -->\n"
+            (mod_dir / "spot.table.md").write_text(table_md, encoding="utf-8")
+            (mod_dir / "backtest_summary.json").write_text(
+                json.dumps(
+                    {
+                        "engine": "spot_backtest",
+                        "table_file": "spot.table.md",
+                        "solver_info": {"solver": "numpy_dp_fallback", "cycle_cap_unenforced": True, "soc_violations": 0},
+                        "scenarios": {"rt_upper_bound": {"status": "computed", "sample_revenue_yuan": 100.0}},
+                        "anchors": [],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            report = tmp_path / "report.md"
+            report.write_text(_valid_header() + _valid_body() + "\n" + table_md, encoding="utf-8")
+            res = report_lint.lint_report(report, run_dir=tmp_path)
+            self.assertEqual(res["exit_code"], 2)
+            hb6 = [i for i in res["hard_blocks"] if i["rule_id"] == "HB6"]
+            self.assertTrue(any("未生效或违例约束" in i["message"] for i in hb6))
+
 
 if __name__ == "__main__":
     unittest.main()
