@@ -1,0 +1,475 @@
+{
+  "orchestrator_decision": {
+    "topic": "固态变压器 SST",
+    "question": "小白入门理解 SST 是什么、电从哪里进、经过哪些真实电气模块、状态怎么变化、从哪里出，以及 AC 输出和 DC 输出如何分支。",
+    "depth": "working",
+    "subject_type": "subsystem",
+    "diagram_type": "physical_path",
+    "expert_skill": "hardware-physical-path-diagram",
+    "view_level": "子系统尺度",
+    "render_mode": "compose_from_evidence",
+    "diagram_count": 1,
+    "contract_profile": {
+      "id": "physical_path.ordered_flow.v1",
+      "reason": "用户的问题核心是电能在真实电气模块中的物理路径、状态变化和输出分支。",
+      "reference_case": "sst_800vdc_physical_path"
+    },
+    "diagram_chain": {
+      "sequence": "fact_pack -> fact_review -> diagram_plan -> contract_profile -> prompt_pack -> qa_report",
+      "quality_gates": {
+        "factual_correctness_min": 9,
+        "path_readability_min": 9,
+        "learning_value_min": 8.5,
+        "explanation_quality_min": 8.5
+      }
+    }
+  },
+  "expert_request": {
+    "question": "生成一张 SST 物理路径图，说明典型三级式 SST 中 AC 输入如何经过功率电子变换、高频隔离和二次侧变换，分成 DC 输出与 AC 输出。",
+    "depth": "working",
+    "view_level": "子系统尺度",
+    "render_mode": "compose_from_evidence",
+    "must_include": [
+      "中压 AC 输入",
+      "输入 AC/DC 整流级",
+      "一次侧 DC link",
+      "高频逆变级",
+      "高频隔离变压器",
+      "二次侧整流",
+      "800VDC 输出分支",
+      "DC/AC 低压 AC 输出分支"
+    ],
+    "must_avoid": [
+      "传统工频变压器单体结构",
+      "服务器 PSU 路径",
+      "没有真实部件的抽象框图",
+      "缺少 AC/DC 输出分支"
+    ],
+    "contract_profile": {
+      "id": "physical_path.ordered_flow.v1",
+      "required_contract_sections": [
+        "fact_lock",
+        "physical_path_contract",
+        "boundary_contract",
+        "failure_exclusion",
+        "visible_text_plan"
+      ]
+    }
+  },
+  "fact_pack": {
+    "topic": "固态变压器 SST",
+    "scope_statement": "本图展示一个典型三级式 SST 教学拓扑：中压 AC 输入经过功率电子整流、DC link、高频逆变、高频隔离、二次侧整流后，形成 DC 输出；如需要 AC 负载，再经过 DC/AC 逆变形成低压 AC 输出。",
+    "topology_or_architecture": "typical three-stage SST topology: AC/DC front end + isolated high-frequency DC/DC stage + DC output or DC/AC output stage",
+    "source_kind": "typical_topology",
+    "physical_boundaries": [
+      "中压 AC 输入边界",
+      "一次侧功率电子区",
+      "高频隔离边界",
+      "二次侧功率电子区",
+      "800VDC 输出母线边界",
+      "低压 AC 输出边界"
+    ],
+    "core_path": [
+      {
+        "order": 1,
+        "stage": "中压 AC 输入",
+        "energy_or_material_state": "中压 AC",
+        "physical_component": "输入端子、EMI/保护器件、断路器或接触器",
+        "boundary": "facility/grid input boundary",
+        "confidence": "medium"
+      },
+      {
+        "order": 2,
+        "stage": "输入整流级",
+        "energy_or_material_state": "中压 AC -> 一次侧 DC",
+        "physical_component": "AC/DC active rectifier or front-end converter",
+        "boundary": "primary power electronics boundary",
+        "confidence": "medium"
+      },
+      {
+        "order": 3,
+        "stage": "一次侧 DC link",
+        "energy_or_material_state": "一次侧 DC",
+        "physical_component": "DC link capacitor / bus",
+        "boundary": "primary DC bus boundary",
+        "confidence": "medium"
+      },
+      {
+        "order": 4,
+        "stage": "高频逆变级",
+        "energy_or_material_state": "一次侧 DC -> 高频 AC",
+        "physical_component": "high-frequency inverter bridge with SiC/GaN/IGBT power devices",
+        "boundary": "primary switching boundary",
+        "confidence": "medium"
+      },
+      {
+        "order": 5,
+        "stage": "高频隔离变压器",
+        "energy_or_material_state": "高频 AC -> 隔离后的高频 AC",
+        "physical_component": "high-frequency isolation transformer",
+        "boundary": "galvanic isolation boundary",
+        "confidence": "medium"
+      },
+      {
+        "order": 6,
+        "stage": "二次侧整流级",
+        "energy_or_material_state": "隔离后的高频 AC -> 二次侧 DC",
+        "physical_component": "secondary rectifier / synchronous rectifier",
+        "boundary": "secondary power electronics boundary",
+        "confidence": "medium"
+      },
+      {
+        "order": 7,
+        "stage": "DC 输出母线",
+        "energy_or_material_state": "二次侧 DC -> 800VDC distribution",
+        "physical_component": "DC filter, DC breaker, 800VDC busbar",
+        "boundary": "800VDC output boundary",
+        "confidence": "medium"
+      }
+    ],
+    "branches": [
+      {
+        "branch_name": "DC 输出",
+        "from_stage": "二次侧整流级",
+        "to_stage": "800VDC 输出母线",
+        "condition": "AI factory / DC distribution 场景保留 DC 输出，后续进入 DC/DC 或板级 VRM。"
+      },
+      {
+        "branch_name": "AC 输出",
+        "from_stage": "二次侧 DC",
+        "to_stage": "低压 AC 输出",
+        "condition": "需要 AC 负载时，经 DC/AC inverter 形成低压 AC。"
+      }
+    ],
+    "must_show": [
+      "每个能量状态转换贴着真实电气模块画",
+      "高频隔离边界必须清楚",
+      "DC 输出与 AC 输出必须从二次侧 DC 明确分叉"
+    ],
+    "allowed_inferences": [
+      "用教学化模块布局表达典型拓扑",
+      "用 800VDC 作为 DC distribution 场景示例"
+    ],
+    "forbidden_claims": [
+      "把图画成传统工频变压器",
+      "声称所有 SST 都固定输出 800VDC",
+      "把服务器 PSU 作为本图主路径"
+    ],
+    "source_confidence": "medium"
+  },
+  "fact_review": {
+    "pass_status": "pass",
+    "checks": {
+      "concept_boundary": {
+        "status": "pass",
+        "issues": []
+      },
+      "scope_and_example_type": {
+        "status": "pass",
+        "issues": []
+      },
+      "parameter_source": {
+        "status": "pass",
+        "issues": [
+          "800VDC must remain labeled as an example DC distribution voltage, not a universal SST output."
+        ]
+      },
+      "physical_conversion_completeness": {
+        "status": "pass",
+        "issues": []
+      },
+      "impossible_direct_connection": {
+        "status": "pass",
+        "issues": []
+      },
+      "visual_text_budget": {
+        "status": "pass",
+        "issues": [
+          "FACT LOCK and other contract sections must stay prompt-only and must not be rendered as visible image text."
+        ]
+      }
+    },
+    "must_change_before_prompt": [],
+    "allowed_simplifications": [
+      "Use a representative three-stage SST teaching topology.",
+      "Use 800VDC as an example HVDC distribution branch when clearly labeled as example."
+    ],
+    "visible_disclosure": "本图为教学用代表性路径；实际工程按园区电气设计、设备供应商和系统架构变化。",
+    "reviewer_notes": [
+      "The path preserves AC/DC, high-frequency isolation, secondary DC, and DC/AC branch logic.",
+      "Visible text should use short lane labels and one-line disclosure only."
+    ]
+  },
+  "diagram_plan": {
+    "main_visual": "左到右的半立体电气模块路径图：中压 AC 输入端子在左，功率电子变换区在中，高频隔离变压器作为中央边界，右侧为二次侧 DC bus，并从二次侧 DC 分出 800VDC DC 输出和低压 AC 输出。",
+    "contract_profile": {
+      "id": "physical_path.ordered_flow.v1",
+      "reason": "需要锁定有序物理流、状态变化、分支和边界。",
+      "reference_case": "sst_800vdc_physical_path"
+    },
+    "physical_regions": [
+      {
+        "region": "中压输入区",
+        "maps_to_fact": "中压 AC 输入",
+        "visual_boundary": "left input boundary",
+        "label_priority": "must"
+      },
+      {
+        "region": "一次侧功率电子区",
+        "maps_to_fact": "AC/DC + DC link + 高频逆变",
+        "visual_boundary": "primary power electronics enclosure",
+        "label_priority": "must"
+      },
+      {
+        "region": "高频隔离区",
+        "maps_to_fact": "高频隔离变压器",
+        "visual_boundary": "galvanic isolation barrier",
+        "label_priority": "must"
+      },
+      {
+        "region": "二次侧功率电子区",
+        "maps_to_fact": "二次侧整流 + DC filter",
+        "visual_boundary": "secondary power electronics enclosure",
+        "label_priority": "must"
+      },
+      {
+        "region": "输出分支区",
+        "maps_to_fact": "800VDC DC output and optional low-voltage AC output",
+        "visual_boundary": "right output boundary",
+        "label_priority": "must"
+      }
+    ],
+    "anchors": [
+      {
+        "name": "高频隔离变压器",
+        "role": "隔离与变压核心",
+        "required_position": "center"
+      },
+      {
+        "name": "800VDC busbar",
+        "role": "DC 输出主干",
+        "required_position": "right upper output"
+      },
+      {
+        "name": "DC/AC inverter",
+        "role": "AC 输出分支",
+        "required_position": "right lower branch"
+      }
+    ],
+    "visual_measurements": [
+      {
+        "type": "state labels",
+        "target": "each arrow",
+        "expression": "AC -> DC -> high-frequency AC -> isolated high-frequency AC -> DC -> DC/AC branch"
+      }
+    ],
+    "path_rendering": {
+      "arrow_order": [
+        "中压 AC",
+        "一次侧 DC",
+        "高频 AC",
+        "隔离后高频 AC",
+        "二次侧 DC",
+        "800VDC / low-voltage AC"
+      ],
+      "medium_style": "thick color-coded power arrows attached to real components",
+      "branch_style": "clear Y-split from secondary-side DC"
+    },
+    "annotation_budget": {
+      "max_primary_labels": 9,
+      "max_insight_callouts": 4,
+      "label_rule": "每个主标签包含部件名、输入输出状态和一句机制 insight。"
+    },
+    "inset_plan": {
+      "count": 1,
+      "targets": [
+        "高频隔离变压器"
+      ],
+      "reason": "小窗解释为什么 SST 可以用高频隔离替代工频铁芯体积。"
+    },
+    "evidence_mapping": [
+      "typical SST topology -> main path",
+      "AC/DC and DC/AC branches -> output Y-split",
+      "isolation boundary -> center barrier"
+    ]
+  },
+  "contract_profile": {
+    "id": "physical_path.ordered_flow.v1",
+    "reason": "SST 学习图的核心质量来自物理路径、状态转换、边界和分支可读性。",
+    "fact_lock": {
+      "subject": "固态变压器 SST",
+      "scope": "典型三级式 SST 教学拓扑，强调 DC 输出和 AC 输出分支。",
+      "topology_or_structure": "AC/DC front end + DC link + high-frequency inverter + high-frequency isolation transformer + secondary rectifier + DC bus / DC-AC output",
+      "required_facts": [
+        "中压 AC 输入",
+        "一次侧 AC/DC",
+        "高频隔离",
+        "二次侧 DC",
+        "DC 输出与 AC 输出分支"
+      ],
+      "parameter_policy": "只保留 800VDC 作为 DC distribution 示例；其余参数不写具体数值。"
+    },
+    "physical_path_contract": {
+      "ordered_path": [
+        {
+          "stage": "中压 AC 输入",
+          "input_state": "grid/facility AC",
+          "physical_component": "input terminals and protection",
+          "transformation": "receive and protect",
+          "output_state": "conditioned AC",
+          "boundary": "input boundary"
+        },
+        {
+          "stage": "AC/DC front end",
+          "input_state": "conditioned AC",
+          "physical_component": "active rectifier",
+          "transformation": "rectify and control power factor",
+          "output_state": "primary-side DC",
+          "boundary": "primary converter boundary"
+        },
+        {
+          "stage": "HF inverter",
+          "input_state": "primary-side DC",
+          "physical_component": "high-frequency bridge",
+          "transformation": "switch DC into high-frequency AC",
+          "output_state": "高频 AC",
+          "boundary": "primary switching boundary"
+        },
+        {
+          "stage": "HF isolation transformer",
+          "input_state": "高频 AC",
+          "physical_component": "高频隔离变压器",
+          "transformation": "isolate and transform voltage",
+          "output_state": "isolated high-frequency AC",
+          "boundary": "galvanic isolation boundary"
+        },
+        {
+          "stage": "secondary rectifier",
+          "input_state": "isolated high-frequency AC",
+          "physical_component": "secondary rectifier and filter",
+          "transformation": "rectify to DC",
+          "output_state": "二次侧 DC",
+          "boundary": "secondary converter boundary"
+        }
+      ],
+      "branches": [
+        "二次侧 DC -> 800VDC busbar",
+        "二次侧 DC -> DC/AC inverter -> low-voltage AC output"
+      ],
+      "stage_rule": "every stage must show input state, physical component, transformation, output state, and boundary"
+    },
+    "boundary_contract": {
+      "required_boundaries": [
+        "input boundary",
+        "primary power electronics boundary",
+        "galvanic isolation boundary",
+        "secondary power electronics boundary",
+        "800VDC output boundary",
+        "AC output boundary"
+      ]
+    },
+    "failure_exclusion": {
+      "avoid": [
+        "traditional transformer-only drawing",
+        "server PSU distribution path",
+        "software logic flow",
+        "generic unlabeled boxes",
+        "missing AC/DC output branches",
+        "pseudo-parameters"
+      ]
+    }
+  },
+  "prompt_pack": {
+    "contract_profile_id": "physical_path.ordered_flow.v1",
+    "fact_lock": "本图只展示典型三级式 SST 教学拓扑，核心事实是 AC/DC 前端、高频隔离 DC/DC、DC 输出和可选 DC/AC AC 输出。",
+    "physical_path_contract": "路径必须按中压 AC -> 一次侧 DC -> 高频 AC -> 隔离后高频 AC -> 二次侧 DC -> 800VDC 或低压 AC 分支绘制。",
+    "boundary_contract": "必须画出输入边界、一次侧功率电子边界、高频隔离边界、二次侧功率电子边界、800VDC 输出边界和 AC 输出边界。",
+    "failure_exclusion": "避免传统单体变压器、服务器 PSU 主路径、抽象流程图、无真实部件、无分支、参数堆叠。",
+    "generation_prompt": "生成一张中文标注的半立体 SST 物理路径教学图。设备本体是主角，使用左到右的真实电气模块布局，高频隔离变压器居中，右侧从二次侧 DC 明确分出 800VDC DC 输出和低压 AC 输出。",
+    "negative_prompt": "dark clutter, generic AI machine, traditional transformer only, server PSU path, missing branch, unreadable labels, fake parameter table",
+    "annotation_prompt": "每个关键标签写部件名、输入输出状态和一句机制 insight，标签少而清晰。"
+  },
+  "qa_report": {
+    "factual_correctness": {
+      "score": 9.1,
+      "issues": [
+        "800VDC 是 DC distribution 示例，需要标签注明 typical/example。"
+      ]
+    },
+    "path_readability": {
+      "score": 9.2,
+      "issues": []
+    },
+    "learning_value": {
+      "score": 8.8,
+      "issues": [
+        "小窗只解释高频隔离，深度版可再补功率器件切换。"
+      ]
+    },
+    "explanation_quality": {
+      "score": 8.8,
+      "issues": []
+    },
+    "boundary_clarity": {
+      "score": 9,
+      "issues": []
+    },
+    "visual_execution_risk": {
+      "score": 8.4,
+      "issues": [
+        "图像模型可能把 SST 画成通用电力柜，需要 failure_exclusion 强化。"
+      ]
+    },
+    "ready_for_image_model": true,
+    "missing_facts": [],
+    "path_gaps": [],
+    "boundary_gaps": [],
+    "revision_instructions": [],
+    "gate_status": "pass",
+    "revise_before_adapter": false
+  },
+  "adapter_output": {
+    "output_mode": "manual_chatbox",
+    "stop_before_final_prompt": false,
+    "final_prompt": "请生成一张中文标注的专业工程学习图。\n\nInternal generation constraints\nThese internal constraints control generation and must not appear as visible image text.\nUse them to control facts, paths, boundaries, omissions, and risk handling.\nVisible text must follow the Visible text plan only.\n\nInternal facts to preserve\n- Subject: 固态变压器 SST。\n- Scope: 典型三级式 SST 教学拓扑，展示 AC/DC 前端 + 高频隔离 DC/DC + DC 输出或 DC/AC 输出。\n- Topology / structure: 中压 AC 输入 -> AC/DC active rectifier -> 一次侧 DC link -> 高频逆变级 -> 高频隔离变压器 -> 二次侧整流 -> 800VDC DC 输出；如需要 AC 负载，从二次侧 DC 经 DC/AC inverter 分出低压 AC 输出。\n- Required facts: 高频隔离变压器居中；每个状态转换贴着真实电气模块；DC 输出与 AC 输出从二次侧 DC 明确分叉。\n- Parameter policy: 只把 800VDC 标为 DC distribution 示例；其余参数不写具体数值。\n\nInternal path constraints\n- Ordered path: 中压 AC -> 一次侧 DC -> 高频 AC -> 隔离后高频 AC -> 二次侧 DC -> 800VDC DC output / low-voltage AC output。\n- Stage rule: 每一段都必须显示输入状态、真实电气部件、转换动作、输出状态和所在边界。\n- Branches: 从二次侧 DC 画清楚 Y 型分叉，上支路是 DC filter / DC breaker / 800VDC busbar，下支路是 DC/AC inverter / low-voltage AC output。\n\nInternal boundary constraints\n- Required boundaries: 中压 AC 输入边界、一次侧功率电子区、高频隔离边界、二次侧功率电子区、800VDC 输出边界、低压 AC 输出边界。\n\nInternal failure exclusions\n- Avoid: 传统工频变压器单体图、服务器 PSU 配电路径、纯二维流程图、没有真实部件的概念框、缺少 AC/DC 输出分支、伪参数堆叠、通用深色 AI 电力柜。\n\nVisible text plan\n- Title: SST 电能物理路径。\n- Lane labels: 典型 SST 主路径；DC / AC 输出分支。\n- Module labels: 最多 9 个主标签，每个最多 2 行。\n- Info cards: 最多 4 个短 insight，每个最多 2 行。\n- Footnote: 本图为教学用代表性路径；实际工程按园区电气设计、设备供应商和系统架构变化。\n- forbidden_visible_text: FACT LOCK, PHYSICAL PATH CONTRACT, BOUNDARY CONTRACT, FAILURE EXCLUSION, QA HARDENING。\n\nCOMPOSITION / 构图\n- Main subject: 半立体 SST 电气模块本体，左到右布局，设备剖开显示内部功率电子模块。\n- Anchors: 高频隔离变压器在中央；AC/DC rectifier 与 DC link 在左中；secondary rectifier 与 800VDC busbar 在右中；DC/AC inverter 是右下分支。\n- Visual measurements: 在箭头上标出 AC、DC、高频 AC、隔离后高频 AC、二次侧 DC、800VDC。\n- Insets: 一个小窗放大高频隔离变压器，说明高频隔离让磁性件体积下降并提供电气隔离。\n\nANNOTATION / 标注\n- Label language: zh-CN。\n- Label budget: 8-9 个主标签，3-4 个 insight callout。\n- Each label must provide one mechanism insight: 部件名 + 输入输出状态 + 为什么这一段重要。\n\nSTYLE / 风格\n- Professional engineering teaching diagram, clean semi-3D physical object, readable whitespace, device body first, light background, clear arrows, concise labels.\n\nQA hardening\n- 优先保证事实正确性和路径可读性；任何视觉装饰都不能遮挡电能路径、隔离边界和输出分支。",
+    "copy_target": "复制 final_prompt 到图像模型 chatbox",
+    "warnings": [
+      "这是典型教学拓扑，不代表所有 SST 产品实现。",
+      "800VDC 是 DC distribution 示例，需要在图中标为 example。"
+    ],
+    "source_index": [
+      {
+        "id": "sst-typical-topology",
+        "type": "inferred",
+        "title": "Typical three-stage SST teaching topology",
+        "path_or_url": "n/a",
+        "used_for": "chain fixture and prompt contract validation",
+        "confidence": "medium"
+      }
+    ],
+    "visible_text_plan": {
+      "title": "SST 电能物理路径",
+      "lane_labels": [
+        "典型 SST 主路径",
+        "DC / AC 输出分支"
+      ],
+      "module_labels": {
+        "max_count": 9,
+        "max_lines_each": 2
+      },
+      "info_cards": {
+        "max_count": 4,
+        "max_lines_each": 2,
+        "purpose": "mechanism insight only"
+      },
+      "footnote": "本图为教学用代表性路径；实际工程按园区电气设计、设备供应商和系统架构变化。",
+      "forbidden_visible_text": [
+        "FACT LOCK",
+        "PHYSICAL PATH CONTRACT",
+        "BOUNDARY CONTRACT",
+        "FAILURE EXCLUSION",
+        "QA HARDENING"
+      ]
+    }
+  }
+}

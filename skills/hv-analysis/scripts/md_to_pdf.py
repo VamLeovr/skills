@@ -13,7 +13,10 @@ import argparse
 import shutil
 import subprocess
 from pathlib import Path
-import markdown
+try:
+    import markdown
+except ModuleNotFoundError:  # pragma: no cover - exercised in unit tests
+    markdown = None
 
 # ── CSS 样式 ──
 CSS_TEMPLATE = """
@@ -225,6 +228,89 @@ a {
     vertical-align: baseline;
 }
 
+/* 启发式提问卡片 */
+.heuristic-card {
+    margin: 4mm 0;
+    padding: 3mm 4mm;
+    border: 0.7pt solid #d6e4f0;
+    border-left: 3pt solid #2e86c1;
+    border-radius: 3pt;
+    background: #f7fbff;
+    page-break-inside: avoid;
+}
+
+.heuristic-card + .heuristic-card {
+    margin-top: 2mm;
+}
+
+.heuristic-label {
+    display: inline-block;
+    margin-bottom: 1.8mm;
+    padding: 0.5mm 1.8mm;
+    border-radius: 2pt;
+    background: #eaf3fb;
+    color: #1a5276;
+    font-size: 8.8pt;
+    font-weight: bold;
+    line-height: 1.25;
+}
+
+.heuristic-body {
+    color: #1f2d3a;
+    font-size: 10.2pt;
+    line-height: 1.65;
+}
+
+.heuristic-judgment {
+    border-left-color: #1a5276;
+}
+
+.heuristic-market {
+    border-left-color: #b9770e;
+    background: #fffaf2;
+}
+
+.heuristic-market .heuristic-label {
+    background: #fef0d8;
+    color: #8a5a07;
+}
+
+.heuristic-counter {
+    border-left-color: #7d3c98;
+    background: #fbf7ff;
+}
+
+.heuristic-counter .heuristic-label {
+    background: #f1e7f8;
+    color: #5b2c6f;
+}
+
+.heuristic-practical {
+    border-left-color: #1e8449;
+    background: #f5fbf7;
+}
+
+.heuristic-practical .heuristic-label {
+    background: #e4f4ea;
+    color: #145a32;
+}
+
+/* 术语交叉引用 */
+.term-xref {
+    color: #1a5276;
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.term-xref sup {
+    margin-left: 0.4mm;
+    color: #7d3c98;
+    font-size: 6.8pt;
+    font-weight: bold;
+    line-height: 0;
+    vertical-align: super;
+}
+
 mark {
     background: #fff2b3;
     color: inherit;
@@ -237,13 +323,23 @@ mark {
 def md_to_html(md_text, title="横纵分析报告", subtitle="横纵分析法深度研究报告",
                meta_line="", author="鸡毛大人"):
     """将 Markdown 转为带封面的 HTML"""
-
-    # 用 markdown 库转换正文
-    html_body = markdown.markdown(
-        md_text,
-        extensions=['tables', 'fenced_code', 'nl2br'],
-        output_format='html5'
-    )
+    if markdown is None:
+        result = subprocess.run(
+            ["pandoc", "-f", "gfm", "-t", "html5"],
+            input=md_text,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            raise RuntimeError("markdown package is required to render HTML and pandoc fallback failed")
+        html_body = result.stdout
+    else:
+        # 用 markdown 库转换正文
+        html_body = markdown.markdown(
+            md_text,
+            extensions=['tables', 'fenced_code', 'nl2br'],
+            output_format='html5'
+        )
 
     # 移除正文中的第一个 h1（会用在封面上）
     first_h1_match = re.search(r'<h1>(.*?)</h1>', html_body)
@@ -280,6 +376,19 @@ def md_to_html(md_text, title="横纵分析报告", subtitle="横纵分析法深
 </html>"""
 
     return full_html
+
+
+def strip_yaml_frontmatter(md_text):
+    """Remove leading YAML frontmatter block from markdown before rendering."""
+    if not md_text.startswith("---\n"):
+        return md_text
+
+    parts = md_text.split("\n---\n", 1)
+    if len(parts) != 2:
+        return md_text
+
+    _, body = parts
+    return body.lstrip("\n")
 
 
 def browser_export_pdf(html_path, output_path):
@@ -340,6 +449,8 @@ def main():
 
     with open(args.input, "r", encoding="utf-8") as f:
         md_text = f.read()
+
+    md_text = strip_yaml_frontmatter(md_text)
 
     # 提取元信息
     meta_line = ""

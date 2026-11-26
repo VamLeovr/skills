@@ -1,0 +1,71 @@
+[
+  {
+    "id": "logic_folding_engineering_view",
+    "prompt": "$hardware-diagram-orchestrator 我想理解华为 tau 定律工艺下 LogicFolding 的工程级示意图。请比较传统 2D 长路径和 3D folded path 的结构差异，重点看真实空间折叠、关键路径缩短和因果链。",
+    "expected": {
+      "expert_skill": "hardware-comparison-diagram",
+      "diagram_type": "comparison",
+      "contract_profile": "comparison.same_coordinate.v1",
+      "required_outputs": [
+        "fact_pack",
+        "fact_review",
+        "diagram_plan",
+        "contract_profile",
+        "prompt_pack",
+        "qa_report"
+      ],
+      "quality_gate": {
+        "factual_correctness_min": 9,
+        "path_or_spatial_readability_min": 9,
+        "ready_for_image_model_required": true
+      },
+      "adapter_chain": {
+        "next_adapter": "image-prompt-adapter",
+        "output_mode": "manual_chatbox",
+        "final_prompt_policy": "blocked_when_qa_not_ready"
+      },
+      "must_include": [
+        "same coordinate",
+        "2D long critical path",
+        "3D folded path",
+        "path-length evidence",
+        "bottom causality chain"
+      ]
+    }
+  },
+  {
+    "id": "cpo_npo_lpo_comparison",
+    "prompt": "$hardware-diagram-orchestrator 请画 CPO、NPO、LPO 的结构区别。重点比较交换 ASIC、PCB edge/front panel、光引擎/光模块的位置，以及电信号路径长度和光信号出口。",
+    "expected": {
+      "expert_skill": "hardware-comparison-diagram",
+      "diagram_type": "comparison",
+      "contract_profile": "comparison.same_coordinate.v1",
+      "required_outputs": [
+        "fact_pack",
+        "fact_review",
+        "diagram_plan",
+        "contract_profile",
+        "prompt_pack",
+        "qa_report"
+      ],
+      "quality_gate": {
+        "factual_correctness_min": 9,
+        "path_or_spatial_readability_min": 9,
+        "ready_for_image_model_required": true
+      },
+      "adapter_chain": {
+        "next_adapter": "image-prompt-adapter",
+        "output_mode": "manual_chatbox",
+        "final_prompt_policy": "blocked_when_qa_not_ready"
+      },
+      "must_include": [
+        "same PCB scale",
+        "same ASIC anchor",
+        "PCB edge",
+        "front-panel anchor",
+        "optical engine placement",
+        "path-length evidence"
+      ]
+    }
+  }
+]

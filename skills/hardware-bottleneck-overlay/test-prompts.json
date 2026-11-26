@@ -1,0 +1,37 @@
+[
+  {
+    "id": "gpu_hbm_thermal_bottleneck",
+    "prompt": "$hardware-diagram-orchestrator 我想理解 GPU + HBM 封装里的热瓶颈在哪里。请在已有 GPU/HBM 空间结构上叠加热、功耗、距离或互连瓶颈，让我看出瓶颈绑定到哪些真实物理部位。",
+    "expected": {
+      "expert_skill": "hardware-bottleneck-overlay",
+      "diagram_type": "bottleneck_overlay",
+      "contract_profile": "bottleneck.overlay_physical_location.v1",
+      "required_outputs": [
+        "fact_pack",
+        "fact_review",
+        "diagram_plan",
+        "contract_profile",
+        "prompt_pack",
+        "qa_report"
+      ],
+      "quality_gate": {
+        "factual_correctness_min": 9,
+        "path_or_spatial_readability_min": 9,
+        "ready_for_image_model_required": true
+      },
+      "adapter_chain": {
+        "next_adapter": "image-prompt-adapter",
+        "output_mode": "manual_chatbox",
+        "final_prompt_policy": "blocked_when_qa_not_ready"
+      },
+      "must_include": [
+        "physical component",
+        "path segment",
+        "physical cause",
+        "local effect",
+        "system constraint",
+        "hardware body readable"
+      ]
+    }
+  }
+]

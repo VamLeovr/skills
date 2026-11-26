@@ -1,0 +1,38 @@
+[
+  {
+    "id": "hbm_stack_anatomy",
+    "prompt": "$hardware-diagram-orchestrator 我想看懂 GPU 和 HBM 内部空间结构，重点是 HBM stack：SRAM、TSV、1 层 logic/base die + 8 层 DRAM die、micro-bumps、interposer 这些特点怎么排布。请用 working depth 生成解剖图。",
+    "expected": {
+      "expert_skill": "hardware-anatomy-diagram",
+      "diagram_type": "anatomy",
+      "contract_profile": "anatomy.single_subject.v1",
+      "required_outputs": [
+        "fact_pack",
+        "fact_review",
+        "diagram_plan",
+        "contract_profile",
+        "prompt_pack",
+        "qa_report"
+      ],
+      "quality_gate": {
+        "factual_correctness_min": 9,
+        "path_or_spatial_readability_min": 9,
+        "ready_for_image_model_required": true
+      },
+      "adapter_chain": {
+        "next_adapter": "image-prompt-adapter",
+        "output_mode": "manual_chatbox",
+        "final_prompt_policy": "blocked_when_qa_not_ready"
+      },
+      "must_include": [
+        "dominant subject",
+        "8 DRAM dies",
+        "base/logic die",
+        "TSVs",
+        "micro-bumps",
+        "interposer",
+        "5-8 primary label budget"
+      ]
+    }
+  }
+]

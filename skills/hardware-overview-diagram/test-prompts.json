@@ -1,0 +1,75 @@
+[
+  {
+    "id": "gpu_hbm_storage_overview",
+    "prompt": "$hardware-diagram-orchestrator 我想理解 GPU、HBM、系统内存和系统存储的空间结构关系。请用 working depth 生成一张空间总览图，让我看懂哪些资源在 package 内、哪些在 board 上、哪些在 server / storage bay 里，以及距离、延迟、容量层级怎样变化。",
+    "expected": {
+      "expert_skill": "hardware-overview-diagram",
+      "diagram_type": "overview",
+      "contract_profile": "overview.spatial_system.v1",
+      "required_outputs": [
+        "fact_pack",
+        "fact_review",
+        "diagram_plan",
+        "contract_profile",
+        "prompt_pack",
+        "qa_report"
+      ],
+      "quality_gate": {
+        "factual_correctness_min": 9,
+        "path_or_spatial_readability_min": 9,
+        "ready_for_image_model_required": true
+      },
+      "adapter_chain": {
+        "next_adapter": "image-prompt-adapter",
+        "output_mode": "manual_chatbox",
+        "final_prompt_policy": "blocked_when_qa_not_ready"
+      },
+      "must_include": [
+        "package",
+        "board",
+        "server motherboard",
+        "storage bay",
+        "near/far resource cues",
+        "distance/latency/capacity visual measurements"
+      ]
+    }
+  },
+  {
+    "id": "semiconductor_process_overview",
+    "prompt": "$hardware-diagram-orchestrator 我需要一张半导体生产环节图，说明先进制程、先进封装、光刻、刻蚀、宽深比在整条生产链条里如何体现。请用 working depth，主流程加少量局部放大窗。",
+    "expected": {
+      "expert_skill": "hardware-overview-diagram",
+      "diagram_type": "overview",
+      "contract_profile": "process.overview_with_insets.v1",
+      "required_outputs": [
+        "fact_pack",
+        "fact_review",
+        "diagram_plan",
+        "contract_profile",
+        "prompt_pack",
+        "qa_report"
+      ],
+      "quality_gate": {
+        "factual_correctness_min": 9,
+        "path_or_spatial_readability_min": 9,
+        "ready_for_image_model_required": true
+      },
+      "adapter_chain": {
+        "next_adapter": "image-prompt-adapter",
+        "output_mode": "manual_chatbox",
+        "final_prompt_policy": "blocked_when_qa_not_ready"
+      },
+      "must_include": [
+        "EDA",
+        "Mask",
+        "Wafer Fab",
+        "Wafer Sort",
+        "Dicing",
+        "Advanced Packaging",
+        "Final Test",
+        "System",
+        "at most two insets"
+      ]
+    }
+  }
+]

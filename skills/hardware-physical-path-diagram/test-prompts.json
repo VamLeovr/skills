@@ -1,0 +1,56 @@
+[
+  {
+    "id": "sst_800vdc_physical_path",
+    "prompt": "$hardware-diagram-orchestrator 我想了解固态变压器 SST，目前是小白入门水平。请用 working depth，生成一张物理路径图，重点让我理解：它是什么；电从哪里进、经过哪些真实电气模块、状态怎么变化、从哪里出；AC 输出和 DC 输出怎么分支；这张图采用哪一种典型拓扑。请按完整链路输出 fact_pack、fact_review、diagram_plan、contract_profile、prompt_pack、qa_report，再交给 image-prompt-adapter 生成 manual_chatbox final_prompt。adapter_output.final_prompt 必须使用完整 Manual Chatbox Template，包含 Internal generation constraints、Internal facts to preserve、Internal path constraints、Internal boundary constraints、Internal failure exclusions、Visible text plan。",
+    "expected": {
+      "expert_skill": "hardware-physical-path-diagram",
+      "diagram_type": "physical_path",
+      "contract_profile": "physical_path.ordered_flow.v1",
+      "required_outputs": [
+        "fact_pack",
+        "fact_review",
+        "diagram_plan",
+        "contract_profile",
+        "prompt_pack",
+        "qa_report"
+      ],
+      "quality_gate": {
+        "factual_correctness_min": 9,
+        "path_or_spatial_readability_min": 9,
+        "ready_for_image_model_required": true
+      },
+      "adapter_chain": {
+        "next_adapter": "image-prompt-adapter",
+        "output_mode": "manual_chatbox",
+        "final_prompt_policy": "blocked_when_qa_not_ready"
+      },
+      "must_include": [
+        "typical SST topology",
+        "ordered energy states",
+        "physical components",
+        "AC/DC outputs",
+        "source boundary",
+        "conversion zone",
+        "isolation boundary",
+        "output boundary",
+        "qa_report gate before adapter handoff"
+      ],
+      "sample_chain": {
+        "orchestrator": "hardware-diagram-orchestrator",
+        "expert": "hardware-physical-path-diagram",
+        "adapter": "image-prompt-adapter",
+        "required_stages": [
+          "orchestrator_decision",
+          "expert_request",
+          "fact_pack",
+          "fact_review",
+          "diagram_plan",
+          "contract_profile",
+          "prompt_pack",
+          "qa_report",
+          "adapter_output"
+        ]
+      }
+    }
+  }
+]

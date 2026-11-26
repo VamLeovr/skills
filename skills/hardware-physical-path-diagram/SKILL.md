@@ -39,9 +39,96 @@ must_avoid:
 5. Mark boundaries: board, package, module, rack, chamber, tool frame, vehicle body.
 6. Explain what happens at every stage.
 
+## Contract Profile
+
+Use `physical_path.ordered_flow.v1`.
+
+This contract exists to keep path diagrams physical. It must show the actual objects the flow passes through, the state change at each object, and every boundary crossing that affects understanding.
+
+Required contract details:
+
+- `fact_lock`: name whether this is a typical topology, topology family, product-specific implementation, or inferred teaching layout.
+- `physical_path_contract`: each stage must include input state, physical component, transformation, output state, and boundary.
+- `boundary_contract`: show source boundary, conversion zone, isolation/package/board/rack/tool boundary, and output boundary.
+- `failure_exclusion`: exclude software logic flows, generic boxes, missing branches, traditional lookalikes, pseudo-parameters, and path segments that float away from real parts.
+
+## Fact-Gated Chain
+
+Produce outputs in this order:
+
+```text
+fact_pack -> fact_review -> diagram_plan -> contract_profile -> prompt_pack -> qa_report
+```
+
+- Build `fact_pack` before any visual wording. State whether this is one typical implementation, a topology family, or a product-specific layout.
+- Run `fact_review` before visual planning. Check concept boundary, scope/example type, parameter source, physical conversion completeness, impossible direct connections, and visible text budget.
+- Use `diagram_plan` to map each fact to a physical object, region, boundary, arrow, label, or inset.
+- Choose `contract_profile` before writing `prompt_pack`; this locks ordered physical flow, branches, and boundaries.
+- Use `prompt_pack` to describe the image only after facts and visual mapping are locked.
+- Use `qa_report` to score factual correctness, path readability, learning value, and explanation quality. Flag any score under the gate and name the failing layer.
+
+For physical path diagrams, `fact_pack` must include the exact state changes and branches. Example: "secondary-side DC may either stay DC through filtering/DC-DC or go through DC/AC inversion for AC output."
+
+## Failure Gate Rules
+
+Apply these if-then rules before writing `prompt_pack` and before handoff to `image-prompt-adapter`:
+
+- if fact_pack.topology_or_architecture is empty, set `ready_for_image_model: false`, add `topology_or_architecture` to `missing_facts`, and write `revision_instructions` asking for the typical topology, topology family, product-specific implementation, or inferred teaching layout.
+- if ordered_path is incomplete, set `ready_for_image_model: false`, name the missing source, stage, state change, branch, or sink in `path_gaps`, and write `revision_instructions` for the missing path segment.
+- if physical_boundaries are incomplete, set `ready_for_image_model: false`, name the missing source, conversion, isolation, package, board, rack, tool, or output boundary in `boundary_gaps`, and write `revision_instructions` for the missing boundary evidence.
+- If any required gate fails, keep `gate_status: "revise"`, set `revise_before_adapter: true`, and leave enough detail in `missing_facts`, `path_gaps`, `boundary_gaps`, and `revision_instructions` for the adapter to stop cleanly.
+
 ## Output Contract
 
 ```yaml
+fact_pack:
+  topic:
+  scope_statement:
+  topology_or_architecture:
+  source_kind: "typical_topology | topology_family | product_specific | inferred"
+  core_path:
+    - order:
+      stage:
+      energy_or_material_state:
+      physical_component:
+      boundary:
+      confidence: "high | medium | low"
+  branches:
+    - branch_name:
+      from_stage:
+      to_stage:
+      condition:
+  must_show:
+  allowed_inferences:
+  forbidden_claims:
+  source_confidence:
+
+fact_review:
+  pass_status: "pass | revise_before_prompt | stop"
+  checks:
+    concept_boundary:
+      status: "pass | issue"
+      issues:
+    scope_and_example_type:
+      status: "pass | issue"
+      issues:
+    parameter_source:
+      status: "pass | issue"
+      issues:
+    physical_conversion_completeness:
+      status: "pass | issue"
+      issues:
+    impossible_direct_connection:
+      status: "pass | issue"
+      issues:
+    visual_text_budget:
+      status: "pass | issue"
+      issues:
+  must_change_before_prompt:
+  allowed_simplifications:
+  visible_disclosure:
+  reviewer_notes:
+
 diagram_brief:
   title:
   question:
@@ -83,10 +170,99 @@ scene_spec:
         why_it_matters:
   uncertainty_notes:
 
+diagram_plan:
+  main_visual:
+  contract_profile:
+    id: "physical_path.ordered_flow.v1"
+    reason:
+    reference_case:
+  physical_regions:
+    - region:
+      maps_to_fact:
+      visual_boundary:
+      label_priority: "must | optional"
+  anchors:
+    - name:
+      role:
+      required_position:
+  visual_measurements:
+    - type:
+      target:
+      expression:
+  path_rendering:
+    arrow_order:
+    medium_style:
+    branch_style:
+  annotation_budget:
+    max_primary_labels:
+    max_insight_callouts:
+    label_rule:
+  inset_plan:
+    count:
+    targets:
+    reason:
+  evidence_mapping:
+
+contract_profile:
+  id: "physical_path.ordered_flow.v1"
+  reason:
+  fact_lock:
+    subject:
+    scope:
+    topology_or_structure:
+    required_facts:
+    parameter_policy:
+  physical_path_contract:
+    ordered_path:
+      - stage:
+        input_state:
+        physical_component:
+        transformation:
+        output_state:
+        boundary:
+    branches:
+    stage_rule: "every stage must show input state, physical component, transformation, output state, and boundary"
+  boundary_contract:
+    required_boundaries:
+  failure_exclusion:
+    avoid:
+
 prompt_pack:
+  contract_profile_id: "physical_path.ordered_flow.v1"
+  fact_lock:
+  physical_path_contract:
+  boundary_contract:
+  failure_exclusion:
   generation_prompt:
   negative_prompt:
   annotation_prompt:
+
+qa_report:
+  factual_correctness:
+    score:
+    issues:
+  path_readability:
+    score:
+    issues:
+  learning_value:
+    score:
+    issues:
+  explanation_quality:
+    score:
+    issues:
+  boundary_clarity:
+    score:
+    issues:
+  visual_execution_risk:
+    score:
+    issues:
+  ready_for_image_model:
+  missing_facts:
+  path_gaps:
+  boundary_gaps:
+  revision_instructions:
+  gate_status: "pass | revise"
+  revise_before_adapter:
 
 artifacts:
   base_image:
@@ -97,8 +273,12 @@ artifacts:
 adapter_handoff:
   next_adapter: "image-prompt-adapter"
   adapter_input:
-    scene_spec: "scene_spec"
+    fact_pack: "fact_pack"
+    fact_review: "fact_review"
+    diagram_plan: "diagram_plan"
+    contract_profile: "contract_profile"
     prompt_pack: "prompt_pack"
+    qa_report: "qa_report"
     output_mode: "manual_chatbox"
     output_policy:
       language: "zh-CN"
