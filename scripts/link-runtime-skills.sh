@@ -11,7 +11,9 @@ mkdir -p "$RUNTIME_ROOT"
 if [ "$#" -gt 0 ]; then
   SKILLS=("$@")
 else
-  mapfile -t SKILLS < <(find "$SOURCE_ROOT" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort)
+  while IFS= read -r skill; do
+    SKILLS+=("$skill")
+  done < <(find "$SOURCE_ROOT" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort)
 fi
 
 for skill in "${SKILLS[@]}"; do
@@ -32,4 +34,3 @@ for skill in "${SKILLS[@]}"; do
   ln -s "$src" "$dest"
   echo "linked: $dest -> $src"
 done
-

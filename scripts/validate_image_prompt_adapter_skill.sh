@@ -28,16 +28,69 @@ grep -q "^description: " "${SKILL_MD}" || {
 }
 
 for required in \
+  "fact_pack" \
+  "fact_review" \
+  "diagram_plan" \
+  "contract_profile" \
   "manual_chatbox" \
   "final_prompt" \
   "scene_spec" \
   "prompt_pack" \
+  "qa_report" \
+  "fact_lock" \
+  "Internal generation constraints" \
+  "Internal facts to preserve" \
+  "Internal path constraints" \
+  "Internal boundary constraints" \
+  "Internal failure exclusions" \
+  "Visible text plan" \
+  "visible_text_plan" \
+  "forbidden_visible_text" \
+  "physical_path_contract" \
+  "boundary_contract" \
+  "failure_exclusion" \
+  "ready_for_image_model" \
+  "missing_facts" \
+  "path_gaps" \
+  "boundary_gaps" \
+  "revision_instructions" \
+  "stop_before_final_prompt" \
   "generation_prompt" \
   "annotation_prompt" \
   "negative_prompt" \
   "source_index"; do
   grep -q "${required}" "${SKILL_MD}" || {
     echo "missing required contract term '${required}' in ${SKILL_MD}" >&2
+    exit 1
+  }
+done
+
+grep -q "These internal constraints control generation and must not appear as visible image text" "${SKILL_MD}" || {
+  echo "missing prompt-only visible text guard in ${SKILL_MD}" >&2
+  exit 1
+}
+
+for forbidden in \
+  "FACT LOCK / 事实锁定" \
+  "PHYSICAL PATH CONTRACT / 路径硬约束" \
+  "BOUNDARY CONTRACT / 边界硬约束" \
+  "FAILURE EXCLUSION / 失败禁区" \
+  "QA HARDENING / QA 强化"; do
+  if grep -q "${forbidden}" "${SKILL_MD}"; then
+    echo "adapter still uses visual internal heading '${forbidden}' in ${SKILL_MD}" >&2
+    exit 1
+  fi
+done
+
+for profile in \
+  "overview.spatial_system.v1" \
+  "physical_path.ordered_flow.v1" \
+  "comparison.same_coordinate.v1" \
+  "anatomy.single_subject.v1" \
+  "bottleneck.overlay_physical_location.v1" \
+  "process.overview_with_insets.v1"; do
+  grep -q "${profile}" "${SKILL_MD}" || {
+    echo "missing contract profile '${profile}' in ${SKILL_MD}" >&2
     exit 1
   }
 done

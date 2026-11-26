@@ -4,6 +4,29 @@ __pycache__/
 **/__pycache__/
 *.pyc
 *.pyo
+.venv/
+**/.venv/
+venv/
+**/venv/
+.pytest_cache/
+**/.pytest_cache/
+.case-runs/
 *.swp
 *.tmp
 
+.omx/
+ask-matt-skill-map/
+.learnings/
+
+# Scheme B: upstream-hosted external skills (kept locally; see docs/external-skills-redeploy.md)
+skills/cn-resume-optimizer/
+skills/interview-system/
+skills/resume-optimizer/
+skills/academic_niceslides/
+skills/last30days/
+skills/darwin-skill/
+
+# Scheme B: exclude large media/example binaries while keeping core SKILL.md & scripts tracked
+skills/rw-consulting-ppt/examples/
+skills/rw-consulting-ppt/assets/
+skills/lieflat-less-ai-tone/assets/
