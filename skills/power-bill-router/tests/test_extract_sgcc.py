@@ -20,6 +20,17 @@ def load_module():
 
 
 class ExtractSGCCBillTest(unittest.TestCase):
+    def test_billing_period_end_month_overrides_source_name_month(self) -> None:
+        module = load_module()
+        rows = [
+            "电费账单",
+            "账单周期 | 2026-04-01 | 至 | 2026-04-23",
+            "户名 | 江西佳维诚铝箔有限公司",
+            "本期电量 | 441408千瓦时 | 本期电费 | 308082.90元 | 账单发行日期 | 2026.04.23",
+        ]
+
+        self.assertEqual("2026-04", module.overview_billing_period_month(rows))
+
     def test_classifies_total_row_allocated_meter(self) -> None:
         module = load_module()
         block = module.MeterBlock(
@@ -476,6 +487,130 @@ class ExtractSGCCBillTest(unittest.TestCase):
 
         self.assertIsNone(record)
         self.assertEqual("缺失分时电价明细", reason)
+
+    def test_text_pdf_cross_cycle_bill_uses_current_period_overview_quantity(self) -> None:
+        module = load_module()
+        record, reason = module.extract_bill_record(
+            folder_name="江西佳维诚铝箔有限公司电费清单",
+            folder_path="/tmp/江西佳维诚铝箔有限公司电费清单",
+            source_pdf="3600339796517202512月账单1767352157326(1).pdf",
+            page_rows=[
+                [
+                    "电 | 费 | 账 | 单",
+                    "账单周期 | 户号 | 3600339796517 | 用电类别 | 大工业用电",
+                    "2025-12-01 | 电压等级 | 交流10kV",
+                    "2026-01-01 | 用电地址 | 市场化属性 | 市场化零售客户",
+                    "本期电量 | 153792千瓦时 | 本期电费 | 127916.09元 | 账单发行日期 | 2026.01.01",
+                    "账单概况 | 单位：千瓦时、千伏安（千瓦）、元 | 用能分析",
+                    "工商业电费： | 153792 | 128596.94 | 本月您的电量为153792千瓦时，较上期环比",
+                    "其中： | ( | 1 | ) | 市场化交易电费 | 68334.93",
+                    "( | 2 | ) | 上网环节线损费用 | 1 | 2 | 3 | 9 | 8 | . | 7 | 2",
+                    "其中： | 电度输配电费 | 23154.6 | 本期您用电的峰谷分时比例为:尖峰 | 0%、峰",
+                    "( | 4 | ) | 系统运行费 | 5187.56",
+                    "其中： | 抽水蓄能容量电费折合度电水平 | 510.90",
+                    "上网环节线损代理采购损益折合度电水平 | -42.91",
+                    "电价交叉补贴新增损益折合度电水平 | -2936.97",
+                    "煤电容量电费折合度电水平 | 2789.47",
+                    "辅助服务费用折合度电水平 | 0.00",
+                    "新能源机制电量差价电费折合度电水平 | 8837.36",
+                    "其他费用折合度电水平 | -3970.29",
+                    "( | 5 | ) | 政府性基金及附加 | 4105.34",
+                    "功率因数调整电费 | -680.85",
+                    "合计 | 127916.09元 | 3 | . | 功率因数",
+                    "本期您用电的峰谷电量为:尖峰 | 0千瓦时、峰",
+                    "0千瓦时、平 | 153792千瓦时、谷 | 0千瓦时、",
+                    "深谷 | 0千瓦时；",
+                ],
+                [
+                    "账单详情",
+                    "(1)市场化交易电费 | 零售交易电费 | 636352 | 0.441942 | 281230.67",
+                    "-483027 | 0.441183 | -213103.30",
+                    "(3)输配电量电费 | 电度输配电费 | 336 | 0.1616 | 54.30",
+                    "152989 | 0.1505 | 23024.84",
+                ],
+            ],
+        )
+
+        self.assertIsNone(reason)
+        assert record is not None
+        self.assertEqual("2025-12", record["month"])
+        self.assertEqual("127916.09", record["total_fee"])
+        self.assertEqual("153792", record["total_quantity"])
+        self.assertEqual("0", record["尖峰电量"])
+        self.assertEqual("153792", record["平段电量"])
+        self.assertEqual("0", record["谷段电量"])
+        self.assertEqual("0.735937", record["平段电价"])
+
+    def test_text_pdf_overview_bill_uses_system_total_and_strips_service_website_tail(self) -> None:
+        module = load_module()
+        record, reason = module.extract_bill_record(
+            folder_name="江西佳维诚铝箔有限公司电费清单",
+            folder_path="/tmp/江西佳维诚铝箔有限公司电费清单",
+            source_pdf="2025年10月.pdf",
+            page_rows=[
+                [
+                    "电 | 费 | 账 | 单",
+                    "本期电量 | 12312千瓦时 | 本期电费 | 23497.23元 | 账单发行日期 | 2025.11.01",
+                    "账单概况 | 单位：千瓦时、千伏安（千瓦）、元 | 用能分析",
+                    "其中： | ( | 1 | ) | 市场化交易电费 | 5335.2",
+                    "( | 2 | ) | 上网环节线损费用 | 233.66",
+                    "( | 3 | ) | 输配电费 | 14958.81",
+                    "其中： | 电度输配电费 | 1866.28",
+                    "( | 4 | ) | 系统运行费 | 344.27",
+                    "其中： | 抽水蓄能容量电费折合度电水平 | 47.39",
+                    "上网环节线损代理采购损益折合度电水平 | -82.65",
+                    "电价交叉补贴新增损益折合度电水平 | -258.43",
+                    "煤电容量电费折合度电水平 | 266.41",
+                    "辅助服务费用折合度电水平 | 0",
+                    "峰谷分时电价损益折合度电水平 | 101.33",
+                    "其他费用折合度电水平 | 270.22",
+                    "( | 5 | ) | 政府性基金及附加 | 3 | 2 | 9 | . | 3 | 7 | 9 | 5 | 5 | 9 | 8 | 网站",
+                    "合计 | 23497.23",
+                    "本期您用电的峰谷电量为:尖峰 | 0千瓦时、峰",
+                    "0千瓦时、平 | 12312千瓦时、谷 | 0千瓦时、",
+                    "深谷 | 0千瓦时；",
+                ],
+            ],
+        )
+
+        self.assertIsNone(reason)
+        assert record is not None
+        self.assertEqual("2025-10", record["month"])
+        self.assertEqual("23497.23", record["total_fee"])
+        self.assertEqual("12312", record["total_quantity"])
+        self.assertEqual("0", record["尖峰电量"])
+        self.assertEqual("0", record["峰段电量"])
+        self.assertEqual("12312", record["平段电量"])
+        self.assertEqual("0.658608", record["平段电价"])
+        self.assertEqual("0", record["谷段电量"])
+        self.assertEqual("0", record["深谷电量"])
+        self.assertEqual("0", record["market_cumulative_quantity"])
+
+    def test_text_pdf_overview_bill_extracts_market_cumulative_quantity_from_keyword_window(self) -> None:
+        module = load_module()
+        rows = [
+            "电费账单",
+            "账单周期 | 2026-05-01 | 至 | 2026-06-01",
+            "户名 | 江西佳维诚铝箔有限公司",
+            "本期电量 | 256392千瓦时 | 本期电费 | 206988.03元 | 账单发行日期 | 2026.06.02",
+            "上网环节线损费用 | 总 | 935944 | 0.017799 | 16658.87",
+            "其中： | ( | 1 | ) | 市场化交易电费 | 122893.83",
+            "合计 | 206988.03",
+            "本期您用电的峰谷电量为:尖峰 | 0千瓦时、峰 | 0千瓦时、平 | 256392千瓦时、谷 | 0千瓦时、深谷 | 0千瓦时；",
+        ]
+
+        self.assertEqual("935944", str(module.text_pdf_market_cumulative_quantity(rows)))
+
+    def test_text_pdf_overview_bill_extracts_customer_name(self) -> None:
+        module = load_module()
+        rows = [
+            "电费账单",
+            "账单周期 | 2025-10-01 | 至 | 2025-10-31",
+            "户名 | 江西佳维诚铝箔有限公司",
+            "本期电量 | 12312千瓦时 | 本期电费 | 23497.23元 | 账单发行日期 | 2025.11.01",
+        ]
+
+        self.assertEqual("江西佳维诚铝箔有限公司", module.overview_customer_name(rows))
 
 
 if __name__ == "__main__":

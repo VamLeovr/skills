@@ -3,6 +3,9 @@ from __future__ import annotations
 import argparse
 import csv
 import re
+import shutil
+import subprocess
+import tempfile
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, getcontext
@@ -14,6 +17,8 @@ getcontext().prec = 18
 SEGMENTS = ("尖峰", "峰段", "平段", "谷段", "深谷")
 SEGMENT_SEQUENCE = list(SEGMENTS)
 SUPPORTED_SUFFIXES = {".pdf", ".jpg", ".jpeg", ".png"}
+TEXT_PDF_MAX_WORD_HEIGHT = 12.5
+TEXT_PDF_Y_TOLERANCE = 3.0
 
 SEGMENT_ALIASES = (
     ("尖峰", ("尖峰", "尖")),
@@ -211,6 +216,7 @@ def render_csv_month(value: str) -> str:
 
 def parse_decimal_token(token: str) -> Decimal | None:
     cleaned = token.strip().replace("￥", "").replace("¥", "").replace(" ", "")
+    cleaned = cleaned.removesuffix("元").removesuffix("千瓦时")
     if not cleaned:
         return None
     if not re.fullmatch(r"[-+]?\d+(?:\.\d+)?", cleaned):
@@ -260,6 +266,177 @@ def month_from_source_name(source_name: str) -> str:
     year = match.group(1)
     month = int(match.group(2))
     return f"{year}-{month:02d}"
+
+
+def safe_month_from_source_name(source_name: str) -> tuple[str | None, str | None]:
+    try:
+        return month_from_source_name(source_name), None
+    except ValueError:
+        return None, "文件名缺失月份"
+
+
+def overview_billing_period_month(rows: list[str]) -> str | None:
+    flattened = " ".join(rows).replace("|", " ")
+    if "账单周期" not in flattened:
+        return None
+    suffix = flattened.split("账单周期", 1)[1]
+    dates = re.findall(r"20\d{2}[-./]\d{1,2}[-./]\d{1,2}", suffix)
+    if len(dates) >= 1:
+        start = dates[0]
+        parts = re.split(r"[-./]", start)
+        if len(parts) >= 2:
+            return f"{parts[0]}-{int(parts[1]):02d}"
+    return None
+
+
+def overview_customer_name(rows: list[str]) -> str | None:
+    for row in rows:
+        tokens = row_tokens(row)
+        for index, token in enumerate(tokens):
+            if normalize_label(token) != "户名":
+                continue
+            for next_token in tokens[index + 1 :]:
+                if next_token.strip():
+                    return next_token.strip()
+    flattened = " ".join(rows).replace("|", " ")
+    match = re.search(r"户名[:：]?\s*([^\s]+)", flattened)
+    if match:
+        return match.group(1).strip()
+    return None
+
+
+def strip_service_website_tail(tokens: list[str]) -> list[str]:
+    for index, token in enumerate(tokens):
+        normalized = token.strip().replace(" ", "")
+        if "网站" not in normalized and "95598" not in normalized and "www.95598" not in normalized:
+            continue
+
+        cutoff = index
+        previous_digits = "".join(item.strip() for item in tokens[max(0, index - 5) : index])
+        if previous_digits == "95598":
+            cutoff = max(0, index - 5)
+        return tokens[:cutoff]
+    return tokens
+
+
+def numeric_groups_from_row(row: str) -> list[Decimal]:
+    groups: list[Decimal] = []
+    pending = ""
+    for token in strip_service_website_tail(row_tokens(row)):
+        cleaned = token.strip().replace(",", "").replace("￥", "").replace("¥", "")
+        cleaned = cleaned.removesuffix("元").removesuffix("千瓦时")
+        if re.fullmatch(r"[-+]?\d|\.", cleaned):
+            pending += cleaned
+            continue
+        if re.fullmatch(r"[-+]?\d+(?:\.\d+)?", cleaned):
+            if pending:
+                groups.append(parse_decimal_token(pending) or Decimal("0"))
+                pending = ""
+            value = parse_decimal_token(cleaned)
+            if value is not None:
+                groups.append(value)
+            continue
+        if pending:
+            value = parse_decimal_token(pending)
+            if value is not None:
+                groups.append(value)
+            pending = ""
+    if pending:
+        value = parse_decimal_token(pending)
+        if value is not None:
+            groups.append(value)
+    return groups
+
+
+def trim_analysis_suffix(row: str) -> str:
+    trimmed = row
+    for marker in (
+        "本期您",
+        "上期峰谷",
+        "较上期",
+        "3 | . | 功率因数",
+        "2 | . | 峰谷比例",
+        "1 | . | 本期电量",
+    ):
+        index = trimmed.find(marker)
+        if index >= 0:
+            trimmed = trimmed[:index]
+    return trimmed
+
+
+def overview_amount(row: str) -> Decimal | None:
+    groups = numeric_groups_from_row(trim_analysis_suffix(row))
+    if not groups:
+        return None
+    return groups[-1]
+
+
+def overview_amount_for_label(rows: list[str], *labels: str) -> Decimal | None:
+    normalized_labels = [normalize_label(label) for label in labels]
+    for row in rows:
+        normalized_row = normalize_label(row)
+        if all(label in normalized_row for label in normalized_labels):
+            value = overview_amount(row)
+            if value is not None:
+                return value
+    return None
+
+
+def overview_total_quantity(rows: list[str]) -> Decimal | None:
+    for row in rows:
+        if "本期电量" not in row or "本期电费" not in row:
+            continue
+        before_fee = row.split("本期电费", 1)[0]
+        groups = numeric_groups_from_row(before_fee)
+        if groups:
+            return groups[-1]
+    return None
+
+
+def overview_total_fee(rows: list[str]) -> Decimal | None:
+    for row in rows:
+        if "本期电费" not in row:
+            continue
+        suffix = row.split("本期电费", 1)[1].split("账单发行日期", 1)[0]
+        groups = numeric_groups_from_row(suffix)
+        if groups:
+            return groups[0]
+
+    for row in rows:
+        if normalize_label(row).startswith("合计"):
+            value = overview_amount(row)
+            if value is not None:
+                return value
+    return None
+
+
+def overview_segment_quantities(rows: list[str]) -> dict[str, Decimal]:
+    output = {segment: Decimal("0") for segment in SEGMENTS}
+    blob = "".join(rows)
+    blob = re.sub(r"\s+", "", blob.replace("|", ""))
+    start = blob.find("峰谷电量为")
+    if start >= 0:
+        end = blob.find("峰谷分时比例", start)
+        segment_blob = blob[start:end if end >= 0 else None]
+    else:
+        segment_blob = blob
+
+    patterns = {
+        "尖峰": r"尖峰([-+]?\d+(?:\.\d+)?)千瓦时",
+        "峰段": r"(?<!尖)峰([-+]?\d+(?:\.\d+)?)千瓦时",
+        "平段": r"平([-+]?\d+(?:\.\d+)?)千瓦时",
+        "谷段": r"(?<!深)谷([-+]?\d+(?:\.\d+)?)千瓦时",
+        "深谷": r"深谷([-+]?\d+(?:\.\d+)?)千瓦时",
+    }
+    for segment, pattern in patterns.items():
+        match = re.search(pattern, segment_blob)
+        if match:
+            output[segment] = parse_decimal_token(match.group(1)) or Decimal("0")
+    return output
+
+
+def flatten_page_rows(page_rows: list[list[str]]) -> list[str]:
+    return [row for page in page_rows for row in page]
 
 
 def normalize_label(text: str) -> str:
@@ -526,7 +703,11 @@ def likely_summary_only(page_rows: list[list[str]]) -> bool:
 
 
 def parse_total_fee(page_rows: list[list[str]]) -> Decimal | None:
-    flat_rows = [row for page in page_rows for row in page]
+    flat_rows = flatten_page_rows(page_rows)
+
+    overview_fee = overview_total_fee(flat_rows)
+    if overview_fee is not None:
+        return overview_fee
 
     for index, row in enumerate(flat_rows):
         tokens = row_tokens(row)
@@ -665,7 +846,9 @@ def extract_legacy_bill_record(
     if likely_summary_only(page_rows):
         return None, "缺失分时电价明细"
 
-    month = month_from_source_name(source_pdf)
+    month, month_reason = safe_month_from_source_name(source_pdf)
+    if month is None:
+        return None, month_reason
     meters: dict[str, MeterAccumulator] = {}
     current_meter_key: str | None = None
     synthetic_counter = [0]
@@ -974,6 +1157,138 @@ def extract_total_row_allocated_meter(
     return quantities, rates, None
 
 
+def text_pdf_segment_from_overview(
+    rows: list[str],
+    total_quantity: Decimal,
+) -> str | None:
+    segment_quantities = overview_segment_quantities(rows)
+    non_zero = [segment for segment, quantity in segment_quantities.items() if quantity != 0]
+    if len(non_zero) == 1 and segment_quantities[non_zero[0]] == total_quantity:
+        return non_zero[0]
+    return None
+
+
+def text_pdf_market_cumulative_quantity(rows: list[str]) -> Decimal | None:
+    candidates: list[Decimal] = []
+    for row in rows:
+        normalized = normalize_label(row)
+        if "市场化交易电费" not in normalized and "零售交易电费" not in normalized:
+            continue
+        groups = numeric_groups_from_row(trim_analysis_suffix(row))
+        if len(groups) < 3 or abs(groups[1]) > 5:
+            continue
+        quantity = groups[0]
+        if quantity > 0:
+            candidates.append(quantity)
+    if not candidates:
+        for index, row in enumerate(rows):
+            normalized = normalize_label(row)
+            if "总" not in normalized:
+                continue
+            if "线损费用" not in normalized and "市场化交易电费" not in normalized and "零售交易电费" not in normalized:
+                continue
+            window = rows[max(0, index - 1) : min(len(rows), index + 2)]
+            for item in window:
+                groups = numeric_groups_from_row(trim_analysis_suffix(item))
+                for value in groups:
+                    if value > 0:
+                        candidates.append(value)
+    if not candidates:
+        return None
+    return max(candidates)
+
+
+def text_pdf_rate_amount_total(
+    rows: list[str],
+    total_quantity: Decimal,
+) -> Decimal | None:
+    core_components = [
+        overview_amount_for_label(rows, "市场化交易电费"),
+        overview_amount_for_label(rows, "上网环节线损费用"),
+        overview_amount_for_label(rows, "电度输配电费"),
+        overview_amount_for_label(rows, "政府性基金及附加"),
+    ]
+    system_total = overview_amount_for_label(rows, "系统运行费")
+    if system_total is None:
+        system_components = [
+            overview_amount_for_label(rows, "抽水蓄能容量电费折合度电水平"),
+            overview_amount_for_label(rows, "上网环节线损代理采购损益折合度电水平"),
+            overview_amount_for_label(rows, "电价交叉补贴新增损益折合度电水平"),
+            overview_amount_for_label(rows, "煤电容量电费折合度电水平"),
+            overview_amount_for_label(rows, "辅助服务费用折合度电水平"),
+            overview_amount_for_label(rows, "新能源机制电量差价电费折合度电水平"),
+            overview_amount_for_label(rows, "其他费用折合度电水平"),
+            overview_amount_for_label(rows, "峰谷分时电价损益折合度电水平"),
+        ]
+        present_system_components = [value for value in system_components if value is not None]
+        if present_system_components:
+            system_total = sum(present_system_components, Decimal("0"))
+
+    if total_quantity == 0 or system_total is None or any(value is None for value in core_components):
+        return None
+    return sum((value for value in core_components if value is not None), system_total)
+
+
+def extract_text_pdf_overview_bill_record(
+    *,
+    folder_name: str,
+    folder_path: str,
+    source_pdf: str,
+    page_rows: list[list[str]],
+) -> tuple[dict[str, str] | None, str | None]:
+    flat_rows = flatten_page_rows(page_rows)
+    flat_text = normalize_label("".join(flat_rows))
+    if (
+        "电费账单" not in flat_text
+        and ("本期电量" not in flat_text or "本期电费" not in flat_text)
+    ):
+        return None, "not_text_pdf_overview"
+
+    total_quantity = overview_total_quantity(flat_rows)
+    total_fee = overview_total_fee(flat_rows)
+    if total_quantity is None:
+        return None, "not_text_pdf_overview"
+    if total_fee is None:
+        return None, "not_text_pdf_overview"
+
+    segment = text_pdf_segment_from_overview(flat_rows, total_quantity)
+    if segment is None:
+        return None, "not_text_pdf_overview"
+
+    rate_amount_total = text_pdf_rate_amount_total(flat_rows, total_quantity)
+    if rate_amount_total is None:
+        return None, "缺失分时电价明细"
+
+    month = overview_billing_period_month(flat_rows)
+    month_reason = None
+    if month is None:
+        month, month_reason = safe_month_from_source_name(source_pdf)
+    if month is None:
+        return None, month_reason
+
+    record: dict[str, str] = {
+        "folder_name": folder_name,
+        "folder_path": folder_path,
+        "provider": "sgcc",
+        "month": month,
+        "source_pdf": source_pdf,
+        "customer_name": overview_customer_name(flat_rows) or "",
+        "total_fee": decimal_to_str(total_fee),
+        "total_quantity": decimal_to_str(total_quantity),
+        "market_cumulative_quantity": decimal_to_str(text_pdf_market_cumulative_quantity(flat_rows) or Decimal("0")),
+    }
+
+    for current_segment in SEGMENTS:
+        if current_segment != segment:
+            record[f"{current_segment}电量"] = "0"
+            record[f"{current_segment}电价"] = "0"
+            continue
+        record[f"{current_segment}电量"] = decimal_to_str(total_quantity)
+        record[f"{current_segment}电价"] = decimal_to_str(rate_amount_total / total_quantity, places=6)
+
+    return record, None
+
+
 def extract_bill_record(
     *,
     folder_name: str,
@@ -981,6 +1296,15 @@ def extract_bill_record(
     source_pdf: str,
     page_rows: list[list[str]],
 ) -> tuple[dict[str, str] | None, str | None]:
+    text_pdf_record, text_pdf_reason = extract_text_pdf_overview_bill_record(
+        folder_name=folder_name,
+        folder_path=folder_path,
+        source_pdf=source_pdf,
+        page_rows=page_rows,
+    )
+    if text_pdf_record is not None or text_pdf_reason != "not_text_pdf_overview":
+        return text_pdf_record, text_pdf_reason
+
     total_fee = parse_total_fee(page_rows)
     if total_fee is None:
         return None, "缺失应付电费"
@@ -988,7 +1312,9 @@ def extract_bill_record(
     if likely_summary_only(page_rows):
         return None, "缺失分时电价明细"
 
-    month = month_from_source_name(source_pdf)
+    month, month_reason = safe_month_from_source_name(source_pdf)
+    if month is None:
+        return None, month_reason
     flat_rows = [row for page in page_rows for row in page]
     blocks = split_meter_blocks(flat_rows)
     if not blocks:
@@ -1074,6 +1400,57 @@ def build_ocr_engine():
     return RapidOCR()
 
 
+def render_text_pdf_page_rows(path: Path) -> list[list[str]]:
+    if shutil.which("pdftotext") is None:
+        return []
+
+    with tempfile.NamedTemporaryFile(suffix=".tsv") as handle:
+        result = subprocess.run(
+            ["pdftotext", "-tsv", str(path), handle.name],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            return []
+
+        pages: dict[int, list[OCRLine]] = defaultdict(list)
+        with Path(handle.name).open(newline="", encoding="utf-8") as tsv_handle:
+            reader = csv.DictReader(tsv_handle, delimiter="\t")
+            for row in reader:
+                if row.get("level") != "5":
+                    continue
+                text = (row.get("text") or "").strip()
+                if not text or text == "###PAGE###":
+                    continue
+                try:
+                    page_num = int(row["page_num"])
+                    x = float(row["left"])
+                    y = float(row["top"])
+                    height = float(row["height"])
+                except (KeyError, ValueError):
+                    continue
+                if y < 0 or height > TEXT_PDF_MAX_WORD_HEIGHT:
+                    continue
+                pages[page_num].append(OCRLine(text=text, x=x, y=y))
+
+    page_rows = [
+        merge_rows(lines, y_tolerance=TEXT_PDF_Y_TOLERANCE)
+        for _page_num, lines in sorted(pages.items())
+        if lines
+    ]
+    flat_text = "".join(flatten_page_rows(page_rows))
+    normalized_flat_text = normalize_label(flat_text)
+    if (
+        "电费账单" not in normalized_flat_text
+        and "账单详情" not in normalized_flat_text
+        and "电费明细" not in normalized_flat_text
+        and ("本期电量" not in normalized_flat_text or "本期电费" not in normalized_flat_text)
+    ):
+        return []
+    return page_rows
+
+
 def merge_rows(lines: Iterable[OCRLine], *, y_tolerance: float) -> list[str]:
     grouped: list[list[OCRLine]] = []
     for line in sorted(lines, key=lambda item: (item.y, item.x)):
@@ -1102,7 +1479,14 @@ def render_page_rows(path: Path, *, scale: float, ocr_engine) -> list[list[str]]
         raise ValueError(f"Unsupported input file: {path}")
 
     if suffix == ".pdf":
+        text_rows = render_text_pdf_page_rows(path)
+        if text_rows:
+            return text_rows
+
         import pypdfium2 as pdfium
+
+        if ocr_engine is None:
+            ocr_engine = build_ocr_engine()
 
         document = pdfium.PdfDocument(str(path))
         pages: list[list[str]] = []
@@ -1157,7 +1541,7 @@ def main() -> None:
     args = parse_args()
     manifest_rows = read_manifest(Path(args.manifest))
     raw_output_path = Path(args.raw_output).expanduser().resolve()
-    ocr_engine = build_ocr_engine()
+    ocr_engine = None
 
     raw_rows: list[dict[str, str]] = []
     skipped_rows: list[dict[str, str]] = []
@@ -1167,8 +1551,10 @@ def main() -> None:
         "provider",
         "month",
         "source_pdf",
+        "customer_name",
         "total_fee",
         "total_quantity",
+        "market_cumulative_quantity",
     ] + [item for segment in SEGMENTS for item in (f"{segment}电量", f"{segment}电价")]
     skipped_columns = ["folder_name", "folder_path", "source_pdf", "reason"]
 
@@ -1176,6 +1562,8 @@ def main() -> None:
         folder_name = package["folder_name"]
         folder_path = Path(package["folder_path"])
         for source_path in iter_supported_files(folder_path):
+            if ocr_engine is None and source_path.suffix.lower() != ".pdf":
+                ocr_engine = build_ocr_engine()
             pages = render_page_rows(source_path, scale=args.scale, ocr_engine=ocr_engine)
             record, reason = extract_bill_record(
                 folder_name=folder_name,

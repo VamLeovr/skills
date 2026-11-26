@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
+from collections import defaultdict
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -40,6 +42,7 @@ SUMMARY_NUMBER_FORMATS = {
     "L": "0",
     "M": "0.#######",
 }
+WARNING_HEADERS = ["folder_name", "folder_path", "月份", "source_pdf", "source_page", "字段", "详细说明"]
 
 
 def parse_args() -> argparse.Namespace:
@@ -52,6 +55,136 @@ def parse_args() -> argparse.Namespace:
 def read_csv(path: Path) -> list[list[str]]:
     with path.open("r", encoding="utf-8", newline="") as handle:
         return list(csv.reader(handle))
+
+
+def read_dict_csv(path: Path) -> list[dict[str, str]]:
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def normalize_month(value: str) -> str:
+    cleaned = value.strip()
+    if cleaned.startswith("'"):
+        cleaned = cleaned[1:]
+    return cleaned
+
+
+def infer_month_from_source_name(name: str) -> str | None:
+    dashed = re.search(r"(?<!\d)(20\d{2})[-_.年](\d{1,2})(?:\D|$)", name)
+    if dashed:
+        return f"{dashed.group(1)}-{int(dashed.group(2)):02d}"
+    compact = re.search(r"(20\d{2})(0[1-9]|1[0-2])(?:\D|$)", name)
+    if compact:
+        return f"{compact.group(1)}-{compact.group(2)}"
+    return None
+
+
+def is_excluded_residential_row(row: dict[str, str]) -> bool:
+    return "居民生活" in row.get("reason", "")
+
+
+def collect_field_warning_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    warning_rows: list[dict[str, str]] = []
+    for row in rows:
+        missing_fields = [item for item in row.get("missing_fields", "").split(",") if item]
+        invalid_fields = row.get("invalid_fields", "")
+        for field in missing_fields:
+            warning_rows.append(
+                {
+                    "folder_name": row.get("folder_name", ""),
+                    "folder_path": row.get("folder_path", ""),
+                    "月份": normalize_month(row.get("month", "")),
+                    "source_pdf": row.get("source_pdf", ""),
+                    "source_page": row.get("source_page", ""),
+                    "字段": field,
+                    "详细说明": invalid_fields or f"缺失{field}",
+                }
+            )
+        if invalid_fields and not missing_fields:
+            warning_rows.append(
+                {
+                    "folder_name": row.get("folder_name", ""),
+                    "folder_path": row.get("folder_path", ""),
+                    "月份": normalize_month(row.get("month", "")),
+                    "source_pdf": row.get("source_pdf", ""),
+                    "source_page": row.get("source_page", ""),
+                    "字段": "unknown",
+                    "详细说明": invalid_fields,
+                }
+            )
+    return warning_rows
+
+
+def collect_missing_month_warning_rows(
+    raw_rows: list[dict[str, str]],
+    skipped_rows: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    extracted_months: dict[tuple[str, str], set[str]] = defaultdict(set)
+    source_months: dict[tuple[str, str], dict[str, list[dict[str, str]]]] = defaultdict(lambda: defaultdict(list))
+    for row in raw_rows:
+        month = normalize_month(row.get("month", ""))
+        if not month:
+            continue
+        key = (row.get("folder_name", ""), row.get("folder_path", ""))
+        extracted_months[key].add(month)
+        source_months[key][month].append(
+            {
+                "source_pdf": row.get("source_pdf", ""),
+                "source_page": row.get("source_page", ""),
+                "reason": "已提取",
+            }
+        )
+
+    for skipped in skipped_rows:
+        if is_excluded_residential_row(skipped):
+            continue
+        month = infer_month_from_source_name(skipped.get("source_pdf", ""))
+        if month is None:
+            continue
+        key = (skipped.get("folder_name", ""), skipped.get("folder_path", ""))
+        source_months[key][month].append(skipped)
+
+    warning_rows: list[dict[str, str]] = []
+    for (folder_name, folder_path), months in sorted(source_months.items()):
+        for month, sources in sorted(months.items()):
+            if month in extracted_months[(folder_name, folder_path)]:
+                continue
+            source_list = "; ".join(
+                dict.fromkeys(
+                    f"{source.get('source_pdf', '')}"
+                    + (f" {source.get('source_page', '')}" if source.get("source_page") else "")
+                    + (f" [{source.get('reason', '')}]" if source.get("reason") else "")
+                    for source in sources
+                )
+            )
+            warning_rows.append(
+                {
+                    "folder_name": folder_name,
+                    "folder_path": folder_path,
+                    "月份": month,
+                    "source_pdf": source_list,
+                    "source_page": "",
+                    "字段": "月份缺失",
+                    "详细说明": "源文件包含该月份，但没有可用明细进入月表；检查多页PDF、OCR识别和跳过原因。",
+                }
+            )
+    return warning_rows
+
+
+def collect_warning_sheet_rows(input_dir: Path) -> list[list[str]]:
+    raw_rows: list[dict[str, str]] = []
+    skipped_rows: list[dict[str, str]] = []
+    trace_root = input_dir / ".trace"
+    for folder_dir in sorted(path for path in trace_root.iterdir() if path.is_dir()) if trace_root.exists() else []:
+        raw_path = folder_dir / "raw_extracted_rows.csv"
+        skipped_path = folder_dir / "skipped_files.csv"
+        if raw_path.exists():
+            raw_rows.extend(read_dict_csv(raw_path))
+        if skipped_path.exists():
+            skipped_rows.extend(read_dict_csv(skipped_path))
+
+    warning_dicts = collect_field_warning_rows(raw_rows) + collect_missing_month_warning_rows(raw_rows, skipped_rows)
+    return [WARNING_HEADERS] + [[row.get(header, "") for header in WARNING_HEADERS] for row in warning_dicts]
 
 
 def unique_sheet_name(base_name: str, used_names: set[str]) -> str:
@@ -163,11 +296,15 @@ def main() -> None:
         worksheet = workbook.create_sheet(unique_sheet_name(sheet_name, used_names))
         write_sheet(worksheet, read_csv(csv_path), summary=True)
 
+    warning_sheet = workbook.create_sheet(unique_sheet_name("预警", used_names))
+    write_sheet(warning_sheet, collect_warning_sheet_rows(input_dir), summary=False)
+
+    trace_root = input_dir / ".trace"
     extra_specs = [
-        ("manifest", input_dir / "manifest.csv"),
-        ("master_trace", input_dir / "master_aggregation_trace.csv"),
+        ("manifest", trace_root / "manifest.csv"),
+        ("master_trace", trace_root / "master_aggregation_trace.csv"),
     ]
-    for folder_dir in sorted(path for path in input_dir.iterdir() if path.is_dir() and not path.name.startswith("_")):
+    for folder_dir in sorted(path for path in trace_root.iterdir() if path.is_dir()) if trace_root.exists() else []:
         extra_specs.extend(
             [
                 (f"{folder_dir.name}raw", folder_dir / "raw_extracted_rows.csv"),

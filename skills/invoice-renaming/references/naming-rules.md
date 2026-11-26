@@ -2,9 +2,9 @@
 
 ## Target filenames
 
-- `酒店-城市.pdf`
-- `酒店-专票-城市.pdf`
-- `水单-城市.pdf`
+- `酒店-城市-mmdd.pdf`
+- `酒店-专票-城市-mmdd.pdf`
+- `水单-城市-mmdd.pdf`
 - `滴滴-出发城市.pdf`
 - `地铁-出发城市.pdf`
 - `通行费-出发城市.pdf`
@@ -30,7 +30,7 @@
 ## Place mapping
 
 - Travel documents use the departure place, normalized to a usable city-level name when possible.
-- Hotel and water-slip documents use the actual stay city.
+- Hotel and water-slip documents use the actual stay city and check-in date.
 - Seller registration addresses are ignored for hotel-city extraction unless no stronger evidence exists.
 
 ## Collision handling

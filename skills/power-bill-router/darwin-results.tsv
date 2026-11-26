@@ -1,0 +1,4 @@
+timestamp	commit	skill	old_score	new_score	status	dimension	note	eval_mode
+2026-06-08T06:36	baseline	power-bill-router	-	60.4	baseline	-	多页PDF/page2漏录、缺月无warning、warning未作为sheet	full_test
+2026-06-08T06:36	working-tree	power-bill-router	60.4	78.7	hold_revise	dim3/dim8	独立judge指出真实南网page2标签、raw warning贯通、workbook内容断言缺口	full_test
+2026-06-08T06:49	working-tree	power-bill-router	78.7	82.0	keep_revised	dim3/dim8	补杰腾page2括号标签、raw warning元数据、workbook预警内容断言；59 tests OK	full_test

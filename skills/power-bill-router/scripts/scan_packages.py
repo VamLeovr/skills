@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-PDF_SUFFIXES = {".pdf"}
+SUPPORTED_BILL_SUFFIXES = {".pdf", ".jpg", ".jpeg", ".png"}
 
 
 @dataclass(frozen=True)
@@ -17,26 +17,33 @@ class PackageRow:
     input_kind: str
 
 
-def has_pdf_files(path: Path) -> bool:
-    return any(child.is_file() and child.suffix.lower() in PDF_SUFFIXES for child in path.iterdir())
+def has_supported_bill_files(path: Path) -> bool:
+    return any(
+        child.is_file() and child.suffix.lower() in SUPPORTED_BILL_SUFFIXES
+        for child in path.iterdir()
+    )
 
 
-def direct_pdf_count(path: Path) -> int:
-    return sum(1 for child in path.iterdir() if child.is_file() and child.suffix.lower() in PDF_SUFFIXES)
+def direct_supported_bill_count(path: Path) -> int:
+    return sum(
+        1
+        for child in path.iterdir()
+        if child.is_file() and child.suffix.lower() in SUPPORTED_BILL_SUFFIXES
+    )
 
 
 def discover_packages(input_path: Path) -> list[PackageRow]:
     resolved = input_path.expanduser().resolve()
 
     if resolved.is_file():
-        if resolved.suffix.lower() not in PDF_SUFFIXES:
+        if resolved.suffix.lower() not in SUPPORTED_BILL_SUFFIXES:
             raise ValueError(f"Unsupported file type: {resolved}")
         parent = resolved.parent
         return [
             PackageRow(
                 folder_name=parent.name,
                 folder_path=str(parent),
-                pdf_count=direct_pdf_count(parent),
+                pdf_count=direct_supported_bill_count(parent),
                 input_kind="pdf",
             )
         ]
@@ -48,24 +55,24 @@ def discover_packages(input_path: Path) -> list[PackageRow]:
     for path in sorted(resolved.rglob("*")):
         if not path.is_dir():
             continue
-        if not has_pdf_files(path):
+        if not has_supported_bill_files(path):
             continue
         rows.append(
             PackageRow(
                 folder_name=path.name,
                 folder_path=str(path),
-                pdf_count=direct_pdf_count(path),
+                pdf_count=direct_supported_bill_count(path),
                 input_kind="directory",
             )
         )
 
-    if has_pdf_files(resolved):
+    if has_supported_bill_files(resolved):
         rows.insert(
             0,
             PackageRow(
                 folder_name=resolved.name,
                 folder_path=str(resolved),
-                pdf_count=direct_pdf_count(resolved),
+                pdf_count=direct_supported_bill_count(resolved),
                 input_kind="directory",
             ),
         )
@@ -100,8 +107,10 @@ def write_manifest(rows: list[PackageRow], output_path: Path) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Discover leaf bill folders with direct PDF files.")
-    parser.add_argument("input_path", help="Root folder path, leaf folder path, or PDF path")
+    parser = argparse.ArgumentParser(
+        description="Discover leaf bill folders with direct supported bill files."
+    )
+    parser.add_argument("input_path", help="Root folder path, leaf folder path, or supported bill path")
     parser.add_argument("--output", required=True, help="Where to write the manifest CSV")
     return parser.parse_args()
 

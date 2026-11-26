@@ -56,6 +56,49 @@ class ScanPackagesCLITest(unittest.TestCase):
         self.assertEqual("1", rows[0]["pdf_count"])
         self.assertEqual("pdf", rows[0]["input_kind"])
 
+    def test_scans_directories_that_contain_images(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "bills"
+            (root / "meter-images").mkdir(parents=True)
+            (root / "meter-images" / "202501.jpg").write_bytes(b"fake-jpg")
+            (root / "meter-images" / "202502.png").write_bytes(b"fake-png")
+            (root / "meter-images" / "ignore.txt").write_text("ignore", encoding="utf-8")
+            output = Path(tmp) / "images.csv"
+
+            subprocess.run(
+                ["python3", str(SCRIPT), str(root), "--output", str(output)],
+                check=True,
+            )
+
+            with output.open(newline="", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+
+        self.assertEqual(1, len(rows))
+        self.assertEqual("meter-images", rows[0]["folder_name"])
+        self.assertEqual("2", rows[0]["pdf_count"])
+        self.assertEqual("directory", rows[0]["input_kind"])
+
+    def test_scans_directories_that_contain_mixed_pdf_and_images(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "bills"
+            (root / "meter-mixed").mkdir(parents=True)
+            (root / "meter-mixed" / "jan.pdf").write_bytes(b"%PDF-1.4\n")
+            (root / "meter-mixed" / "feb.jpg").write_bytes(b"fake-jpg")
+            output = Path(tmp) / "mixed.csv"
+
+            subprocess.run(
+                ["python3", str(SCRIPT), str(root), "--output", str(output)],
+                check=True,
+            )
+
+            with output.open(newline="", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+
+        self.assertEqual(1, len(rows))
+        self.assertEqual("meter-mixed", rows[0]["folder_name"])
+        self.assertEqual("2", rows[0]["pdf_count"])
+        self.assertEqual("directory", rows[0]["input_kind"])
+
 
 if __name__ == "__main__":
     unittest.main()

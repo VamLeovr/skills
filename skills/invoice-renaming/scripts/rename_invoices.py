@@ -35,6 +35,9 @@ CITY_ALIASES = {
         "景田",
         "东门",
         "深圳宝安国际机场",
+        "南头",
+        "鹤洲",
+        "鹤洲B",
         "SZX",
     ],
     "珠海": ["珠海", "珠海市", "横琴", "ZUH"],
@@ -62,7 +65,18 @@ ALIAS_TO_CANONICAL: List[Tuple[str, str]] = sorted(
     reverse=True,
 )
 
-EXCLUDED_HOTEL_LINE_MARKERS = ("销售方地址", "销方开户银行", "公司地址", "开户地址", "开户银行", "销售方信息")
+EXCLUDED_HOTEL_LINE_MARKERS = (
+    "购买方地址",
+    "购方开户银行",
+    "购买方信息",
+    "买 名称",
+    "销售方地址",
+    "销方开户银行",
+    "公司地址",
+    "开户地址",
+    "开户银行",
+    "销售方信息",
+)
 
 
 class DocumentInfo:
@@ -181,10 +195,26 @@ def detect_invoice_type(filename: str, text: str) -> Tuple[Optional[str], float]
     if "城市轨道交通" in compact or ("地铁" in stem and "酒店" not in stem):
         return "地铁", 0.9
 
-    if "通行费" in compact or "ETC" in compact:
+    if "通行费" in compact or "ETC" in compact or re.search(r"代收通行.{0,30}费", compact):
         return "通行费", 0.9
 
-    if "水单" in stem or "结账单" in compact or ("付款合计" in compact and "消费合计" in compact):
+    folio_keywords = (
+        "水单",
+        "结账单",
+        "宾客账单",
+        "账单明细",
+        "消费明细",
+        "入住日期",
+        "离店日期",
+        "房号",
+    )
+    if (
+        "水单" in stem
+        or "结账单" in compact
+        or ("付款合计" in compact and "消费合计" in compact)
+        or (any(keyword in compact for keyword in folio_keywords) and "发票号码" not in compact)
+        or (re.search(r"\d+(?:\.\d{1,2})?[\u4e00-\u9fff]*酒店管理有限公司", stem) and "发票号码" not in compact)
+    ):
         return "水单", 0.9
 
     if "住宿" in compact or "酒店" in compact:
@@ -216,6 +246,46 @@ def _extract_mmdd(text: str) -> Optional[str]:
     match = re.search(r"(\d{2})-(\d{2})", text)
     if match:
         return f"{match.group(1)}{match.group(2)}"
+
+    return None
+
+
+def _extract_stay_mmdd(text: str, filename: str) -> Optional[str]:
+    merged = f"{filename}\n{text}"
+    compact = compact_text(merged)
+
+    marker_patterns = (
+        r"(?:入住|抵店|到店|入店|入离日期|住宿日期|住店日期|营业日期|房费日期|账单日期)[^\d]{0,20}(\d{4})[年./-]?(\d{1,2})[月./-]?(\d{1,2})",
+        r"(?:入住|抵店|到店|入店|入离日期|住宿日期|住店日期|营业日期|房费日期|账单日期)[^\d]{0,20}(\d{2})[./-](\d{1,2})",
+    )
+    for pattern in marker_patterns:
+        match = re.search(pattern, compact)
+        if not match:
+            continue
+        if len(match.groups()) == 3:
+            _, month, day = match.groups()
+        else:
+            month, day = match.groups()
+        return f"{int(month):02d}{int(day):02d}"
+
+    context_patterns = (
+        r"结账单(\d{4})(\d{2})(\d{2})",
+        r"水单[-_]?[\u4e00-\u9fff]{0,8}[-_]?(\d{2})(\d{2})",
+        r"酒店[-_]?[\u4e00-\u9fff]{0,8}[-_]?(\d{2})(\d{2})",
+        r"(\d{4})年(\d{1,2})月(\d{1,2})日",
+        r"(\d{4})[./-](\d{1,2})[./-](\d{1,2})",
+        r"(\d{4})(\d{2})(\d{2})",
+    )
+    for pattern in context_patterns:
+        match = re.search(pattern, compact)
+        if not match:
+            continue
+        groups = match.groups()
+        if len(groups) == 3:
+            _, month, day = groups
+        else:
+            month, day = groups
+        return f"{int(month):02d}{int(day):02d}"
 
     return None
 
@@ -264,6 +334,16 @@ def _extract_subway_city(text: str, filename: str) -> Optional[str]:
 
 def _extract_toll_departure(text: str, filename: str) -> Optional[str]:
     compact = compact_text(text)
+    for pattern in (
+        r"入口[:：]([\u4e00-\u9fffA-Za-z0-9-]{2,40}?站)",
+        r"\d{4}-\d{2}-\d{2}\d{2}:\d{2}:\d{2}([\u4e00-\u9fffA-Za-z0-9-]{2,40}?站)",
+    ):
+        match = re.search(pattern, compact)
+        if match:
+            city = canonicalize_place(match.group(1))
+            if city:
+                return city
+
     match = re.search(r"通行费([\u4e00-\u9fff]{2,12})-", compact)
     if match:
         return canonicalize_place(match.group(1))
@@ -274,7 +354,7 @@ def _extract_toll_departure(text: str, filename: str) -> Optional[str]:
 
     for line in text.splitlines():
         stripped = line.strip()
-        if "站入" in stripped or "站出" in stripped:
+        if ("入口" in stripped or "出口" in stripped or "站入" in stripped or "站出" in stripped) and "站" in stripped:
             places = find_places_in_text(stripped)
             if places:
                 return places[0]
@@ -364,7 +444,7 @@ def extract_details(invoice_type: str, filename: str, text: str) -> Tuple[Option
         return _extract_toll_departure(text, filename), None, None
 
     if invoice_type in CITY_LIKE_TYPES:
-        return _extract_hotel_city(invoice_type, filename, text), None, None
+        return _extract_hotel_city(invoice_type, filename, text), None, _extract_stay_mmdd(text, filename)
 
     filename_places = extract_filename_places(filename)
     return (filename_places[0], None, None) if filename_places else (None, None, None)
@@ -381,6 +461,10 @@ def build_target_name(
         if not place1 or not place2 or not travel_date:
             raise ValueError("高铁 requires departure station, destination station, and mmdd travel date")
         base = f"{invoice_type}-{place1}-{place2}-{travel_date}"
+    elif invoice_type in CITY_LIKE_TYPES:
+        if not travel_date:
+            raise ValueError(f"{invoice_type} requires check-in mmdd")
+        base = f"{invoice_type}-{place1}-{travel_date}"
     else:
         if not place1:
             raise ValueError("place1 is required to build a target filename")
@@ -413,7 +497,24 @@ def extract_text_batch(paths: Sequence[Path]) -> Dict[Path, str]:
     command = [str(binary), *[str(path) for path in paths]]
     result = subprocess.run(command, check=True, capture_output=True, text=True)
     payload = json.loads(result.stdout)
-    return {Path(item["path"]): item["text"] for item in payload}
+    texts = {Path(item["path"]): item["text"] for item in payload}
+
+    for path, text in list(texts.items()):
+        if len(compact_text(text)) >= 24:
+            continue
+        try:
+            fallback = subprocess.run(
+                ["pdftotext", str(path), "-"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+        except (FileNotFoundError, subprocess.CalledProcessError):
+            continue
+        if len(compact_text(fallback)) > len(compact_text(text)):
+            texts[path] = fallback
+
+    return texts
 
 
 def _fallback_city_from_context(documents: Iterable[DocumentInfo]) -> Optional[str]:
@@ -428,6 +529,18 @@ def _fallback_city_from_context(documents: Iterable[DocumentInfo]) -> Optional[s
     return city if count >= 2 else None
 
 
+def _fallback_stay_date_from_context(documents: Iterable[DocumentInfo]) -> Optional[str]:
+    counts = Counter(
+        doc.travel_date
+        for doc in documents
+        if doc.travel_date and doc.invoice_type in CITY_LIKE_TYPES
+    )
+    if not counts:
+        return None
+    date, count = counts.most_common(1)[0]
+    return date if count >= 1 else None
+
+
 def discover_documents(root: Path) -> List[DocumentInfo]:
     pdf_paths = sorted(path for path in root.rglob("*.pdf") if path.is_file())
     texts = extract_text_batch(pdf_paths)
@@ -438,7 +551,8 @@ def discover_documents(root: Path) -> List[DocumentInfo]:
         invoice_type, confidence = detect_invoice_type(path.name, text)
         place1 = place2 = travel_date = None
         if invoice_type:
-            place1, place2, travel_date = extract_details(invoice_type, path.name, text)
+            context_name = f"{path.parent.name} {path.name}"
+            place1, place2, travel_date = extract_details(invoice_type, context_name, text)
         documents.append(
             DocumentInfo(
                 path=path,
@@ -457,10 +571,16 @@ def discover_documents(root: Path) -> List[DocumentInfo]:
         grouped[doc.path.parent].append(doc)
     for directory, docs in grouped.items():
         fallback_by_directory[directory] = _fallback_city_from_context(docs)
+    fallback_date_by_directory = {
+        directory: _fallback_stay_date_from_context(docs)
+        for directory, docs in grouped.items()
+    }
 
     for doc in documents:
         if doc.invoice_type in CITY_LIKE_TYPES and not doc.place1:
             doc.place1 = fallback_by_directory.get(doc.path.parent)
+        if doc.invoice_type in CITY_LIKE_TYPES and not doc.travel_date:
+            doc.travel_date = fallback_date_by_directory.get(doc.path.parent)
 
     return documents
 

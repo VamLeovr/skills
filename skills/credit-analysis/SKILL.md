@@ -19,7 +19,7 @@ Expected inputs:
 - bank-credit ledger XLSX or equivalent source table;
 - optional reference workbook defining the desired display layout.
 
-Use `document-vision` for reusable PDF/table extraction, `pdf` for page rendering and visual checks, and `spreadsheets` for workbook inspection and authoring. Preserve source files as read-only.
+Use native PDF text extraction (`pdftotext`/`pdfplumber`) and `pdf` for page rendering and multimodal visual checks, and `spreadsheets` for workbook inspection and authoring. Preserve source files as read-only.
 
 ## Required extraction
 

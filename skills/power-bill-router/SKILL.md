@@ -5,7 +5,7 @@ description: Use when the user provides a folder path, subfolder tree, or PDF se
 
 # Power Bill Router
 
-Process Chinese electricity bill packages with one unified entrypoint. Keep the top-level skill thin: route by provider, split work by leaf folder, and let deterministic scripts handle CSV aggregation and trace files.
+Process Chinese electricity bill packages with one unified entrypoint. Keep the top-level skill thin: route by provider, split work by leaf folder, let deterministic scripts handle CSV aggregation, and export a reviewable workbook with a warning sheet.
 
 ## When to Use
 
@@ -28,7 +28,7 @@ python3 ~/.codex/skills/power-bill-router/scripts/scan_packages.py "<input-path>
 5. Read only the relevant provider reference:
    - South Grid: [references/csg.md](references/csg.md)
    - State Grid: [references/sgcc.md](references/sgcc.md)
-6. For South Grid packages, run the formal extractor script against the manifest to produce raw and skipped CSVs:
+6. For South Grid packages, run the formal extractor script against the manifest to produce raw and skipped CSVs. The extractor must process every page of every PDF; one skipped page must not cause the whole PDF to be skipped.
 
 ```bash
 python3 ~/.codex/skills/power-bill-router/scripts/extract_csg.py \
@@ -47,11 +47,36 @@ python3 ~/.codex/skills/power-bill-router/scripts/aggregate_csv.py \
   --output-dir "<workdir>/outputs"
 ```
 
-9. After the outputs are ready, ask one short question:
+9. Export the workbook after CSV aggregation:
+
+```bash
+python3 ~/.codex/skills/power-bill-router/scripts/export_summary_workbook.py \
+  --input-dir "<workdir>/outputs" \
+  --output "<workdir>/outputs/电费汇总.xlsx"
+```
+
+10. Before delivery, inspect the workbook `预警` sheet. If any row has `字段=月份缺失`, name the missing month and source file in the final response.
+11. After the outputs are ready, ask one short question:
    - `整理已完成。是否要共享到 Windows 中？`
-10. Interpret `共享到 Windows` as copying or exporting the deliverables to the mounted SMB share `smb://100.125.15.21/share`, which appears on macOS as `/Volumes/share`, unless the user says otherwise.
-11. If `/Volumes/share` is not mounted, tell the user that the Windows share is unavailable and ask them to connect it before attempting the copy.
-12. If the outputs are already inside `/Volumes/share`, tell the user that the files are already in the Windows-synced location instead of creating a duplicate copy.
+12. Interpret `共享到 Windows` as copying or exporting the deliverables to the mounted SMB share `smb://100.125.15.21/share`, which appears on macOS as `/Volumes/share`, unless the user says otherwise.
+13. If `/Volumes/share` is not mounted, tell the user that the Windows share is unavailable and ask them to connect it before attempting the copy.
+14. If the outputs are already inside `/Volumes/share`, tell the user that the files are already in the Windows-synced location instead of creating a duplicate copy.
+
+## Stability Gates
+
+- Treat `用电类别=居民生活` as excluded data. Record the skipped page or file; do not include it in monthly or master summaries.
+- Treat each PDF page as a candidate bill page. A PDF may contain a residential page and a large-industrial page for the same customer; keep the usable detailed page and skip the excluded page.
+- Infer expected months from source filenames and extracted rows. If a source filename contains a month and that month has no usable extracted row for the same billing object, write `字段=月份缺失` to the workbook `预警` sheet.
+- Keep warnings visible in the final workbook as the `预警` sheet. The skill must not deliver warning as a standalone CSV file.
+- Before final delivery, verify the month range in `monthly_table.csv` against source filenames. Missing months require an explicit warning row and a final-response note.
+
+## State Grid Canonicalization Rules
+
+- For State Grid overview bills, derive the billing month from the bill period first. Use the source filename month only as fallback when the bill period cannot be recovered.
+- Extract `customer_name` for every usable State Grid bill row. If a row's customer name conflicts with the billing object represented by the leaf folder, skip the row and record the mismatch.
+- Treat `overview_total_quantity` as the bill's current-period quantity.
+- Treat `market_cumulative_quantity` as an auxiliary field only. Keep it in raw rows and traces, but do not let it overwrite `total_quantity` during monthly aggregation.
+- Within the same leaf folder and canonical month, do not sum State Grid overview bills by default. First de-duplicate obvious reprints, then choose the single best candidate row for the month unless there is explicit evidence that multiple rows represent distinct meter objects that should be aggregated.
 
 ## Output Contract
 
@@ -69,22 +94,35 @@ python3 ~/.codex/skills/power-bill-router/scripts/aggregate_csv.py \
 For each folder:
 
 - `monthly_table.csv`
-- `raw_extracted_rows.csv`
-- `skipped_files.csv`
-- `monthly_aggregation_trace.csv`
 
 Global:
 
 - `master_summary.csv`
-- `master_aggregation_trace.csv`
-- `manifest.csv`
+- `电费汇总.xlsx`
+
+Hidden trace bundle:
+
+- `.trace/manifest.csv`
+- `.trace/master_aggregation_trace.csv`
+- `.trace/<folder>/raw_extracted_rows.csv`
+- `.trace/<folder>/skipped_files.csv`
+- `.trace/<folder>/monthly_aggregation_trace.csv`
+
+Workbook:
+
+- One `总表` sheet
+- One monthly sheet per billing object
+- One `预警` sheet in the same workbook as the monthly tables
+- Trace sheets for manifest, raw rows, skipped rows, and master trace
 
 ## Rules
 
 - Do not output or derive meter numbers.
 - Do not treat the whole root path as one extraction unit when it contains multiple leaf folders.
 - Skip summary bills.
+- Skip pages or bills where `用电类别` is `居民生活`.
 - Skip detailed bills missing required fields.
+- Put warning rows in the workbook `预警` sheet. Do not create standalone `warning.csv` files in the delivered output tree.
 - Let scripts do sums and weighted averages. Do not do batch arithmetic manually in prose.
 - In monthly and summary outputs, use the Chinese header row `月份 | 总电费 | 总电量 | 尖峰电量 | 尖峰电价 | 峰段电量 | 峰段电价 | 平段电量 | 平段电价 | 谷段电量 | 谷段电价 | 深谷电量 | 深谷电价`.
 - In monthly and summary outputs, place `总电量` immediately to the right of `总电费`.
@@ -101,7 +139,10 @@ Global:
 
 - This skill is CSV-first. JSON is not the primary output format.
 - `extract_csg.py` can optionally emit per-PDF debug JSON via `--debug-dir` when validating OCR field mapping changes.
+- For South Grid payable totals, the parser may use a second OCR pass on the page-bottom amount band when full-page OCR misses the `（小写）` amount line.
+- For South Grid price assembly, any component present on the page is a required input to the matching segment price. Total-form rows like `输配电费（总）` and `上网环节线损电费（总）` apply to every segment.
 - If the user asks for Excel later, generate CSV first and then export a workbook that preserves the same Chinese headers, keeps `月份` as text, and adds a `合计` row with spreadsheet formulas.
+- Default to exporting Excel in the same run. The workbook is the primary review artifact when warnings are present because warnings must appear as a sheet.
 - If the package mixes providers, stop and ask the user to split or explicitly confirm how to route each subtree.
 - `共享到 Windows` means placing the deliverable under the mounted SMB share at `/Volumes/share` from `smb://100.125.15.21/share`.
 - This Windows SMB destination is separate from the default local `共享盘` path convention used for source-file discovery.

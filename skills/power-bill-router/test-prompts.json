@@ -1,0 +1,17 @@
+[
+  {
+    "id": 1,
+    "prompt": "共享盘里有个南网电费账单目录，里面 PDF 首页是居民生活，page2 是大工业用电明细。按南网格式整理月表、总表和 Excel，不要把居民生活算进去。",
+    "expected": "逐页处理 PDF；剔除居民生活页；保留 page2 大工业用电明细；输出月表、总表、Excel，并在 trace 中记录 source_page。"
+  },
+  {
+    "id": 2,
+    "prompt": "南网账单源文件名显示有 2025-10 到 2026-02，但月表只出来 2025-01 到 2025-09。整理结果必须能提示哪些月份没进表。",
+    "expected": "聚合阶段根据源文件月份和 extracted rows 生成字段=月份缺失的 warning，并在最终交付中点名缺失月份和源文件。"
+  },
+  {
+    "id": 3,
+    "prompt": "我之前要求 warning 作为 Excel 里的 sheet，不要只散落成 warning.csv。整理一批国网/南网电费单，最终给我可复核 workbook。",
+    "expected": "CSV 仍作为中间追踪文件保留；默认导出 workbook；warning 以预警 sheet 呈现；月份列保持文本，月表有合计公式。"
+  }
+]

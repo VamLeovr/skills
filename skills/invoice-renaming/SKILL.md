@@ -1,6 +1,6 @@
 ---
 name: invoice-renaming
-description: Use when the user provides a folder path of Chinese travel reimbursement PDFs and wants them batch-renamed in place, not moved, by invoice category plus city, route, or departure city. Trigger for requests like 发票重命名, 报销整理, PDF批量改名, 滴滴/酒店/水单/地铁/通行费/机票/登机凭证/高铁归类, or when filenames should follow deterministic patterns such as `酒店-城市` and `高铁-出发站-到达站-mmdd`.
+description: Use when the user provides a folder path of Chinese travel reimbursement PDFs and wants them batch-renamed in place, not moved, by invoice category plus city, route, departure city, or stay date. Trigger for requests like 发票重命名, 报销整理, PDF批量改名, 滴滴/酒店/水单/地铁/通行费/机票/登机凭证/高铁归类, or when filenames should follow deterministic patterns such as `酒店-城市-mmdd` and `高铁-出发站-到达站-mmdd`.
 ---
 
 # Invoice Renaming
@@ -30,7 +30,7 @@ The script scans the folder recursively for PDFs, extracts text with `PDFKit`, u
 - Rename in place only. Never create category folders.
 - Put the category first in the filename.
 - Use departure city for trip-related documents.
-- Use hotel or stay city for hotel invoices and water slips.
+- Use hotel or stay city and check-in date for hotel invoices and water slips.
 - For hotel-city ambiguity, use the most likely city instead of leaving the file unchanged.
 - When a target filename already exists, append `-2`, `-3`, and so on.
 
@@ -38,9 +38,9 @@ The script scans the folder recursively for PDFs, extracts text with `PDFKit`, u
 
 Use these filename patterns:
 
-- `酒店-城市.pdf`
-- `酒店-专票-城市.pdf`
-- `水单-城市.pdf`
+- `酒店-城市-mmdd.pdf`
+- `酒店-专票-城市-mmdd.pdf`
+- `水单-城市-mmdd.pdf`
 - `滴滴-出发城市.pdf`
 - `地铁-出发城市.pdf`
 - `通行费-出发城市.pdf`
@@ -55,7 +55,7 @@ Read [references/naming-rules.md](references/naming-rules.md) when the user want
 
 - Treat `滴滴出行-行程单` as `行程单`.
 - Treat railway electronic tickets as `高铁`.
-- For hotel and water-slip files, prefer the actual stay city, not the seller registration address.
+- For hotel and water-slip files, prefer the actual stay city and check-in date, not the seller registration address.
 - If the user says "分类", interpret that as filename-based categorization unless they explicitly ask for folder moves.
 
 ## Workflow
