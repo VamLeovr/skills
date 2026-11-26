@@ -1,7 +1,0 @@
-{
-  "name": "document-vision",
-  "status": "mvp",
-  "notes": [
-    "Add real-world evaluation sets after foundation smoke tests are stable."
-  ]
-}
