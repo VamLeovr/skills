@@ -11,7 +11,8 @@ SKILL_DIR = Path(__file__).resolve().parents[1]
 if str(SKILL_DIR) not in sys.path:
     sys.path.insert(0, str(SKILL_DIR))
 
-from scripts import grid_access_c1 as c1
+from scripts import doc_tool  # noqa: E402
+from scripts import grid_access_c1 as c1  # noqa: E402
 
 
 class TestGridAccessC1(unittest.TestCase):
@@ -177,6 +178,82 @@ class TestGridAccessC1(unittest.TestCase):
             by_id = {s["scenario_id"]: s for s in res["scenarios"]}
             self.assertEqual(by_id["sc-boundary-0"]["composite_status"], "at_boundary")
             self.assertEqual(by_id["sc-within-1"]["composite_status"], "within_limit")
+
+    def test_tilde_sanitization_layered_table_full_table_and_manifest_record(self) -> None:
+        def make_row(sid: str, obj: str, year: str, action: str, val: str, idx: int) -> dict[str, str]:
+            return {
+                "scenario_id": sid,
+                "year": year,
+                "season": "summer_peak",
+                "operation_mode": "normal",
+                "monitored_object": obj,
+                "monitored_object_type": "line",
+                "constraint_layer": "near_area_power_flow",
+                "analysis_method": "power_flow",
+                "limit_basis": "热稳",
+                "action": action,
+                "storage_power_mw": "50",
+                "monitored_value_mw": val,
+                "limit_mw": "100",
+                "evidence_id": f"F-{idx:03d}",
+                "source_locator": f"表{idx}",
+            }
+
+        rows = [
+            make_row("sc-01-dis", "A~B单回", "2027～2028", "discharge", "120", 1),
+            make_row("sc-02-chg", "C~D双回", "2027", "charge", "110", 2),
+            make_row("sc-03-bnd", "E～F线", "2027", "charge", "100", 3),
+        ]
+        for i in range(12):
+            val = str(50 + i * 4)  # 50 .. 94 -> Top 5 are 94, 90, 86, 82, 78
+            rows.append(make_row(f"sc-pass-{i + 1:02d}", f"Line-{i + 1:02d}", "2028", "charge", val, 4 + i))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            proj_dir = Path(tmp) / "proj"
+            proj_dir.mkdir()
+            (proj_dir / "备案证.txt").write_text("filing", encoding="utf-8")
+            run_dir = Path(tmp) / "run"
+            doc_tool.run_probe(proj_dir, out_dir=run_dir)
+
+            ga_dir = run_dir / "modules" / "grid_access"
+            ga_dir.mkdir(parents=True)
+            (ga_dir / "grid_access_facts.json").write_text(
+                json.dumps({"scenario_rows": rows}, ensure_ascii=False), encoding="utf-8"
+            )
+
+            rc = c1.main(["--run", str(run_dir)])
+            self.assertEqual(rc, 0)
+            compact_table = (ga_dir / "c1.table.md").read_text(encoding="utf-8")
+            self.assertNotIn("~", compact_table)
+            self.assertNotIn("～", compact_table)
+            self.assertIn("A - B单回", compact_table)
+            self.assertIn("2027 - 2028", compact_table)
+            self.assertIn("E - F线", compact_table)
+            self.assertIn(
+                "| SUMMARY-PASS | - | 其余 7 项双向通过工况（全量明细见 c1_results.json） | - | - | - | - | 双向通过 | 0 |",
+                compact_table,
+            )
+            data_lines = [ln for ln in compact_table.splitlines() if ln.startswith("| sc-") or ln.startswith("| SUMMARY-PASS")]
+            self.assertEqual(len(data_lines), 9)  # 3 non-within + Top 5 within + 1 SUMMARY-PASS
+            for pct in ("94.00%", "90.00%", "86.00%", "82.00%", "78.00%"):
+                self.assertIn(pct, compact_table)
+
+            res_compact = json.loads((ga_dir / "c1_results.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(res_compact["scenarios"]), 15)
+            self.assertTrue(res_compact["anchors"])
+            manifest = json.loads((run_dir / "file_manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["run"]["executed_modules"]["grid_access"]["status"], "ready")
+
+            rc_full = c1.main(["--run", str(run_dir), "--full-table"])
+            self.assertEqual(rc_full, 0)
+            full_table = (ga_dir / "c1.table.md").read_text(encoding="utf-8")
+            self.assertNotIn("~", full_table)
+            self.assertNotIn("～", full_table)
+            self.assertNotIn("SUMMARY-PASS", full_table)
+            full_lines = [ln for ln in full_table.splitlines() if ln.startswith("| sc-")]
+            self.assertEqual(len(full_lines), 15)
+            res_full = json.loads((ga_dir / "c1_results.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(res_full["scenarios"]), 15)
 
 
 if __name__ == "__main__":

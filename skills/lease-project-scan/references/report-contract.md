@@ -15,13 +15,16 @@ Every `重点核验报告.md` begins with one `# <项目名称> 重点核验报�
 ```
 
 - `报告阶段：final` is permitted **only** when every planned/executed module is `ready` (or `skipped_reason=out_of_scope_single_file` in `file_manifest.json`). Otherwise use `partial_final`.
-- **Evidence Citations**: Cite nearby in prose/tables as `[F-001](#f-001)` or `[E-001](#e-001)` (never double brackets `[[F-001]]`). Define every cited ID in `## 证据索引` using `### F-001` headings (or structured `| F-001 |` table rows) and record matching rows in `evidence_index.csv`. Never cite `prior_derived` files.
+- **Evidence Citations & ID Prefixes**: Cite nearby in prose/tables as `[F-001](#f-001)` or `[E-001](#e-001)` (never double brackets `[[F-001]]`). Use `F-` exclusively for `local` first-hand files and `E-` exclusively for `engine` and `web` sources. Define every cited ID in `## 证据索引` using `### F-001` headings (or structured `| F-001 |` table rows) and record matching rows in `evidence_index.csv`. Never cite `prior_derived` files.
+- **Temporal Reference Consistency**: Evaluate every start date, commissioning milestone, and payment due date against the report run date (`retrieved_at`); label past milestones `"已逾期 X 个月 / X 天"`, forbidding stale future wording (such as `"仅剩数月"`) copied from historical drafts.
+- **New Rules Override Historical Files**: When historical project files conflict with current official formal rules retrieved online, apply the current official rules across every section and mark `"项目所附历史文件口径已于 X 年 X 月被新规替代"`.
+- **Expression Discipline**: State conclusions directly in affirmative phrasing; forbid contrastive negation patterns (“非 X 即 Y / X 而非 Y”对比否定句式), use `"至"` or spaced `" - "` for numeric/date ranges, and keep prose/engine tables free of bare 波浪号 (`~`).
 - **No Privacy Redaction**: Preserve natural person names, roles, and bank account verification details.
 - **Engine Tables**: Embed every executed engine's `.table.md` verbatim inside `<!-- engine:<name> -->...<!-- /engine -->`.
 
 ## 2. Five Mandatory Cross-Check Baselines (五条交叉核验底线)
 
-Apply across **all** project types (`commercial_pv`, `grid_storage`, `wind_power`):
+Apply across **all** project types (`commercial_pv`, `grid_storage`, `wind_power`) using the **exact baseline numbers and canonical names below** (never renumber, rename, or transpose Baselines 1 - 5):
 
 1. **合并 vs 单体 vs 法人征信范围拆解**：核对审计报告合并报表、母公司单体报表与人行法人征信时，必须按主体范围拆解；未取得合并抵销底稿与子公司借款明细前，不得直接归因差异原因，须明确标注“不同报表范围下的已观察差异”。
 2. **银行流水 vs 账面货币资金 `coverage-limited` 对账**：仅就已提供银行流水覆盖的账户、期间与期末余额，与账面货币资金做 `coverage-limited` 核对；未覆盖账户或非同一截止日差异只列明范围缺口，不主观推断资金异常。
@@ -32,8 +35,8 @@ Apply across **all** project types (`commercial_pv`, `grid_storage`, `wind_power
 ## 3. Credit & Guarantor Rules (U5)
 
 - **Primary Power Consumer (`commercial_pv` / `commercial_storage`)**: Route corporate operating due diligence of the primary electricity-consuming enterprise to `dd-research` when needed.
-- **Guarantor (`grid_storage` / `wind_power` secondary repayment source)**: **Do NOT route to `dd-research`**. Complete the structured guarantor checklist & credit reconciliation directly in the main report following the 5 Cross-Check Baselines above. Route personal credit report extraction to `credit-analysis` on demand.
-- **Credit Summary Rules**: Ignore `结清`/`销户`/`转出`; sum active balances in `万元` (2 decimals); separate direct debt from contingent liabilities; write a concise conclusion paragraph before tables covering subject, report date, overdue status, direct loans/credit cards, and contingent guarantees.
+- **Enterprise Credit & Guarantor (`grid_storage` / `wind_power` secondary repayment source)**: **Do NOT route guarantors to `dd-research`**. Complete the structured guarantor checklist & credit reconciliation directly in the main report following the 5 Cross-Check Baselines above. Route enterprise PBOC credit reports and group bank-credit ledgers to `credit-analysis` on demand (producing `授信及征信明细.xlsx` and `creditbundle.json`). Extract personal credit reports (自然人征信) directly via the main model per the credit summary rules below (pending future `credit-analysis` personal-credit support).
+- **Credit Summary Rules**: Ignore `结清`/`销户`/`转出`; sum active balances in `万元` (2 decimals); separate direct debt from contingent liabilities; write a concise conclusion paragraph before tables covering subject, report date, overdue status, direct loans/credit cards, and contingent guarantees. 个人征信按**房贷 + 消费/经营贷 + 小贷/消金 + 汽车/设备融资租赁 + 贷记卡已用**五类逐笔核对余额（严禁遗漏汽车/设备融资租赁），并逐笔核查配偶及关联自然人担保是否属于**内部互保**，分别列示合并去重后直接负债与实际对外或有负债。
 
 ## 4. Commercial PV Sections (0 - 7)
 

@@ -5,6 +5,7 @@ import datetime as dt
 import json
 import math
 import random
+import re
 import sys
 import tempfile
 import unittest
@@ -185,7 +186,7 @@ class TestSpotPriceBacktest(unittest.TestCase):
                     p = -200.0 if 44 <= s <= 51 else (300.0 if 72 <= s <= 79 else 100.0)
                     w.writerow(["2025-06-01", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", p])
             out_dir = Path(tmp) / "out"
-            res = spb.run_backtest(csv_path, out_dir)
+            res = spb.run_backtest(csv_path, out_dir, no_negative_discharge=False)
             self.assertGreaterEqual(res["solver_info"]["milp_days_count"], 1)
             _assert_soc_invariants(self, res, out_dir / "daily_dispatch_schedule.csv")
 
@@ -374,6 +375,356 @@ class TestSpotPriceBacktest(unittest.TestCase):
             # Infeasible 1-cycle Stress A fails closed to N/A for both Stress A and Stress B
             self.assertEqual(res_infeas["scenarios"]["stress_a_passive_inverted"]["status"], "N/A")
             self.assertEqual(res_infeas["scenarios"]["stress_b_assessment"]["status"], "N/A")
+
+    def test_t1_negative_price_no_discharge_and_allow_override(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            csv_path = t / "neg_t1.csv"
+            with csv_path.open("w", encoding="utf-8-sig", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["日期", "时点", "日前出清价格", "实时出清价格"])
+                for s in range(96):
+                    p = -40.0 if 36 <= s <= 55 else (200.0 if 72 <= s <= 83 else 80.0)
+                    w.writerow(["2026-01-01", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", p, p])
+                # Day 2: flat all-negative inverted day so Stress A forced 1-cycle still solves cleanly
+                for s in range(96):
+                    w.writerow(["2026-01-02", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", -40.0, -40.0])
+
+            out_def = t / "out_def"
+            rc_def = spb.main(["--input", str(csv_path), "--out-dir", str(out_def), "--horizon", "daily_reset"])
+            self.assertEqual(rc_def, 0)
+            res_def = json.loads((out_def / "backtest_summary.json").read_text(encoding="utf-8"))
+            self.assertTrue(res_def["params"]["no_negative_discharge"])
+            self.assertEqual(res_def["solver_info"]["chatter_reversals_count"], 0)
+            self.assertEqual(res_def["scenarios"]["stress_a_passive_inverted"]["status"], "computed")
+
+            html = (out_def / "spot_audit_dashboard.html").read_text(encoding="utf-8")
+            m = re.search(r"const D = (\{.*?\});\n", html)
+            self.assertIsNotNone(m)
+            d_def = json.loads(m.group(1))
+            pd_day0 = d_def["scenarios_trace"]["da_causal_baseline"]["days"][0]["pd"]
+            for s in range(36, 56):
+                self.assertEqual(pd_day0[s], 0.0)
+            rows = list(csv.DictReader((out_def / "daily_dispatch_schedule.csv").read_text(encoding="utf-8-sig").splitlines()))
+            self.assertEqual(list(rows[0].keys()), spb.DAILY_CSV_HEADER)
+            self.assertEqual(int(rows[0]["chatter_reversals"]), 0)
+            _assert_soc_invariants(self, res_def, out_def / "daily_dispatch_schedule.csv")
+
+            out_allow = t / "out_allow"
+            rc_allow = spb.main(["--input", str(csv_path), "--out-dir", str(out_allow), "--horizon", "daily_reset", "--allow-negative-discharge"])
+            self.assertEqual(rc_allow, 0)
+            res_allow = json.loads((out_allow / "backtest_summary.json").read_text(encoding="utf-8"))
+            self.assertFalse(res_allow["params"]["no_negative_discharge"])
+            self.assertGreater(res_allow["scenarios"]["da_causal_baseline"]["sample_revenue_yuan"], res_def["scenarios"]["da_causal_baseline"]["sample_revenue_yuan"])
+            self.assertGreater(res_allow["solver_info"]["chatter_reversals_count"] + res_allow["solver_info"]["milp_days_count"], 0)
+            self.assertEqual(res_allow["scenarios"]["stress_a_passive_inverted"]["status"], "computed")
+
+    def test_t2_dual_input_wide_long_outer_merge_and_rt_upsampling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            da_csv = t / "日前节点电价_合成甲站_LONG.csv"
+            with da_csv.open("w", encoding="utf-8-sig", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["时间", "节点价格-平均值"])
+                for d_str in ("2026-03-01", "2026-03-02", "2026-03-03"):
+                    for s in range(96):
+                        p = 50.0 if 40 <= s <= 55 else (400.0 if 72 <= s <= 83 else 200.0)
+                        w.writerow([f"{d_str} {(s * 15) // 60:02d}:{(s * 15) % 60:02d}:00", p])
+
+            rt_xlsx = t / "实时节点电价_合成甲站_按日宽表.xlsx"
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "数据"
+            ws.append(["日期"] + [f"{h:02d}:00:00" for h in range(24)])
+            ws.append(["2026-03-01"] + [30.0 if 10 <= h <= 13 else (500.0 if 18 <= h <= 20 else 220.0) for h in range(24)])
+            ws.append(["2026-03-02"] + [None if h == 3 else 220.0 for h in range(24)])
+            ws.append(["2026-03-04"] + [240.0 for _ in range(24)])
+            wb.save(rt_xlsx)
+
+            with self.assertRaises(ValueError):
+                spb.run_backtest(input_path=da_csv, da_input_path=da_csv, out_dir=t / "bad1")
+            with self.assertRaises(ValueError):
+                spb.run_backtest(out_dir=t / "bad2")
+            self.assertNotEqual(spb.main(["--out-dir", str(t / "bad_cli")]), 0)
+
+            out_dir = t / "dual_out"
+            rc = spb.main(["--da-input", str(da_csv), "--rt-input", str(rt_xlsx), "--out-dir", str(out_dir)])
+            self.assertEqual(rc, 0)
+            res = json.loads((out_dir / "backtest_summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(res["data_quality"]["node"], "合成甲站")
+            self.assertEqual(res["data_quality"]["calendar_days"], 4)
+            self.assertEqual(res["data_quality"]["valid_complete_days"], 1)
+            self.assertEqual(res["data_quality"]["incomplete_days"], ["2026-03-02", "2026-03-03", "2026-03-04"])
+            self.assertFalse(res["data_quality"]["da_upsampled_from_hourly"])
+            self.assertTrue(res["data_quality"]["rt_upsampled_from_hourly"])
+            self.assertIn("小时数据扩频(DA=否, RT=是)", (out_dir / "spot.table.md").read_text(encoding="utf-8"))
+            _assert_soc_invariants(self, res, out_dir / "daily_dispatch_schedule.csv")
+
+    def test_t3_fm_capacity_split_and_bilateral_fees(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            csv_path = t / "fee_split.csv"
+            with csv_path.open("w", encoding="utf-8-sig", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["日期", "时点", "日前出清价格"])
+                for s in range(96):
+                    p = 100.0 if s < 4 else (500.0 if 4 <= s < 8 else 250.0)
+                    w.writerow(["2026-04-01", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", p])
+
+            with self.assertRaises(ValueError):
+                spb.run_backtest(csv_path, t / "bad_fm", fm_reserved_mw=20.0, fm_reserved_ratio=0.2)
+            self.assertNotEqual(spb.main(["--input", str(csv_path), "--out-dir", str(t / "bad_cli"), "--fm-reserved-mw", "20", "--fm-reserved-ratio", "0.2"]), 0)
+            with self.assertRaises(ValueError):
+                spb.run_backtest(csv_path, t / "bad_loss", discharge_loss_rate=0.5)
+
+            out_mw = t / "fm_mw"
+            out_ratio = t / "fm_ratio"
+            res_mw = spb.run_backtest(csv_path, out_mw, power_mw=100.0, energy_mwh=200.0, fm_reserved_mw=20.0)
+            res_ratio = spb.run_backtest(csv_path, out_ratio, power_mw=100.0, energy_mwh=200.0, fm_reserved_ratio=0.2)
+            self.assertEqual(res_mw["params"]["power_mw"], 80.0)
+            self.assertEqual(res_mw["params"]["energy_mwh"], 160.0)
+            self.assertEqual(res_mw["params"]["fm_reserved_mw"], 20.0)
+            self.assertEqual(res_mw["params"]["fm_reserved_mwh"], 40.0)
+            self.assertAlmostEqual(res_mw["scenarios"]["da_causal_baseline"]["sample_revenue_yuan"], res_ratio["scenarios"]["da_causal_baseline"]["sample_revenue_yuan"], places=2)
+            self.assertIn("全站 100 MW / 200 MWh -> 现货 80 MW / 160 MWh（已扣调频预留 20 MW / 40 MWh）", (out_mw / "spot.table.md").read_text(encoding="utf-8"))
+
+            out_bare = t / "bare"
+            res_bare = spb.run_backtest(csv_path, out_bare, power_mw=100.0, energy_mwh=100.0, dod=1.0, eta_c=1.0, eta_d=1.0, horizon="daily_reset", max_daily_cycles=1.0)
+            self.assertAlmostEqual(res_bare["scenarios"]["da_causal_baseline"]["sample_revenue_yuan"], 40000.0, places=2)
+            self.assertIn("裸节点价差口径", (out_bare / "spot.table.md").read_text(encoding="utf-8"))
+
+            out_fee = t / "fee"
+            rc = spb.main([
+                "--input", str(csv_path), "--out-dir", str(out_fee), "--power-mw", "100", "--energy-mwh", "100",
+                "--dod", "1.0", "--rte", "1.0", "--horizon", "daily_reset", "--max-daily-cycles", "1.0",
+                "--charge-loss-rate", "0.05", "--discharge-loss-rate", "0.04", "--charge-surcharge", "30", "--discharge-adder", "20",
+            ])
+            self.assertEqual(rc, 0)
+            res_fee = json.loads((out_fee / "backtest_summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(res_fee["params"]["discharge_loss_rate"], 0.04)
+            self.assertAlmostEqual(res_fee["scenarios"]["da_causal_baseline"]["sample_revenue_yuan"], 36500.0, places=2)
+            self.assertIn("含双侧附加", (out_fee / "spot.table.md").read_text(encoding="utf-8"))
+            m = re.search(r"const D = (\{.*?\});\n", (out_fee / "spot_audit_dashboard.html").read_text(encoding="utf-8"))
+            d_fee = json.loads(m.group(1))
+            self.assertAlmostEqual(d_fee["scenarios_trace"]["da_causal_baseline"]["days"][0]["be_price"], 119.79, places=2)
+
+    def test_t4_dashboard_html_c1_limits_rt_only_and_manifest_hook(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            run_dir = t / "run_01"
+            run_dir.mkdir(parents=True)
+            manifest_path = run_dir / "file_manifest.json"
+            manifest_path.write_text(json.dumps({"schema_version": "lps_manifest.v3", "run": {"executed_modules": {}}}, ensure_ascii=False), encoding="utf-8")
+
+            c1_path = t / "c1_results.json"
+            c1_path.write_text(json.dumps({
+                "scenarios": [
+                    {"scenario_id": "TEST-TX-SUM", "monitored_object": "测试断面", "composite_status": "charge_exceeded", "charge": {"status": "exceeded", "restricted_power_mw": 30.0}, "discharge": {"status": "within_limit", "restricted_power_mw": 0.0}},
+                    {"scenario_id": "TEST-LINE-WIN", "monitored_object": "测试线路", "composite_status": "discharge_exceeded", "charge": {"status": "within_limit", "restricted_power_mw": 0.0}, "discharge": {"status": "exceeded", "restricted_power_mw": 10.0}},
+                ]
+            }, ensure_ascii=False), encoding="utf-8")
+
+            csv_dual = t / "dual_xss.csv"
+            with csv_dual.open("w", encoding="utf-8-sig", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["节点名称", "日期", "时点", "日前出清价格", "实时出清价格"])
+                for s in range(96):
+                    p = 50.0 if 40 <= s <= 55 else (450.0 if 72 <= s <= 83 else 200.0)
+                    w.writerow(["</script>测试站", "2026-05-01", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", p, p * 1.1])
+                for s in range(96):
+                    w.writerow(["</script>测试站", "2026-05-02", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", 250.0, 250.0])
+
+            out_mod = run_dir / "modules" / "spot_backtest"
+            res = spb.run_backtest(csv_dual, out_mod, fm_reserved_mw=20.0, c1_summary_path=c1_path)
+            html = (out_mod / "spot_audit_dashboard.html").read_text(encoding="utf-8")
+            self.assertNotIn("http://", html)
+            self.assertNotIn("https://", html)
+            self.assertNotIn("</script>测试站", html)
+            m = re.search(r"const D = (\{.*?\});\n", html)
+            self.assertIsNotNone(m)
+            d_obj = json.loads(m.group(1))
+            self.assertEqual(d_obj["meta"]["node"], "</script>测试站")
+            self.assertTrue(d_obj["c1_limits"]["present"])
+            self.assertTrue(d_obj["c1_limits"]["charge_binding"])
+            self.assertEqual(d_obj["c1_limits"]["charge_limit_mw"], 50.0)
+            self.assertTrue(d_obj["c1_limits"]["discharge_binding"])
+            self.assertEqual(d_obj["c1_limits"]["discharge_limit_mw"], 70.0)
+            self.assertEqual(len(d_obj["days_prices"]), 2)
+            stress_days = d_obj["scenarios_trace"]["stress_a_passive_inverted"]["days"]
+            self.assertEqual(stress_days[0], {"same_as_base": True})
+            self.assertFalse(stress_days[1]["same_as_base"])
+            self.assertEqual(len(stress_days[1]["pc"]), 96)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["run"]["executed_modules"]["spot_backtest"]["status"], "ready")
+
+            # RT-only sample grays out DA in dashboard trace
+            csv_rt = t / "rt_only.csv"
+            with csv_rt.open("w", encoding="utf-8-sig", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["日期", "时点", "实时出清价格"])
+                for s in range(96):
+                    w.writerow(["2026-06-01", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", 40.0 if 40 <= s <= 55 else 350.0])
+            out_rt = t / "out_rt"
+            spb.run_backtest(csv_rt, out_rt)
+            m_rt = re.search(r"const D = (\{.*?\});\n", (out_rt / "spot_audit_dashboard.html").read_text(encoding="utf-8"))
+            d_rt = json.loads(m_rt.group(1))
+            self.assertFalse(d_rt["meta"]["has_da"])
+            self.assertFalse(d_rt["scenarios_trace"]["da_causal_baseline"]["available"])
+            self.assertTrue(d_rt["scenarios_trace"]["rt_upper_bound"]["available"])
+            self.assertEqual(d_rt["scenarios_trace"]["stress_a_passive_inverted"]["base_key"], "rt_upper_bound")
+            self.assertEqual(res["c1_limits"]["charge_limit_mw"], 50.0)
+
+    def test_t9_chatter_reversals_valley_peak_vs_oscillation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            # 1) Normal midday valley 12:00-14:00 chg -> 14:00-16:00 dis, plus 2-cycle day -> 0 chatter
+            csv_norm = t / "norm_t9.csv"
+            with csv_norm.open("w", encoding="utf-8-sig", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["日期", "时点", "日前出清价格"])
+                for s in range(96):
+                    p = 20.0 if 48 <= s <= 55 else (500.0 if 56 <= s <= 63 else 200.0)
+                    w.writerow(["2026-06-01", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", p])
+                for s in range(96):
+                    p = 15.0 if 8 <= s <= 15 else (420.0 if 32 <= s <= 39 else (25.0 if 48 <= s <= 55 else (520.0 if 76 <= s <= 83 else 200.0)))
+                    w.writerow(["2026-06-02", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", p])
+            res_norm = spb.run_backtest(csv_norm, t / "out_norm", horizon="daily_reset")
+            self.assertEqual(res_norm["solver_info"]["chatter_reversals_count"], 0)
+
+            # Direct boundary check: 11:00-11:30 chg -> 11:30-12:00 dis (2 slots) -> 12:00-13:00 chg => 1
+            p_c, p_d = spb.np.zeros(96), spb.np.zeros(96)
+            p_c[44:46] = 50.0; p_d[46:48] = 50.0; p_c[48:52] = 50.0
+            self.assertEqual(spb._count_chatter_reversals(p_c, p_d), 1)
+
+            # 2) Negative-price oscillation under --allow-negative-discharge => chatter >= 1
+            csv_neg = t / "neg_t9.csv"
+            with csv_neg.open("w", encoding="utf-8-sig", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["日期", "时点", "日前出清价格"])
+                for s in range(96):
+                    # Alternating deep negative & less-negative slots encourage rapid back-and-forth burn when allowed
+                    if 40 <= s <= 55:
+                        p = -80.0 if (s % 2 == 0) else -10.0
+                    else:
+                        p = 200.0
+                    w.writerow(["2026-06-03", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", p])
+            out_neg = t / "out_neg"
+            rc = spb.main(["--input", str(csv_neg), "--out-dir", str(out_neg), "--horizon", "daily_reset", "--allow-negative-discharge"])
+            self.assertEqual(rc, 0)
+            res_neg = json.loads((out_neg / "backtest_summary.json").read_text(encoding="utf-8"))
+            self.assertGreaterEqual(res_neg["solver_info"]["chatter_reversals_count"], 1)
+
+    def test_t10_c1_default_unenforced_and_window_hard_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            c1_path = t / "c1_results.json"
+            c1_path.write_text(json.dumps({
+                "scenarios": [
+                    {"scenario_id": "S-SUM", "monitored_object": "测试主变", "composite_status": "charge_exceeded",
+                     "restricted_charge_mw": 60.0, "charge": {"status": "exceeded", "restricted_power_mw": 60.0},
+                     "discharge": {"status": "within_limit", "restricted_power_mw": 0.0}},
+                ]
+            }, ensure_ascii=False), encoding="utf-8")
+
+            csv_path = t / "c1_days.csv"
+            with csv_path.open("w", encoding="utf-8-sig", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["日期", "时点", "日前出清价格", "实时出清价格"])
+                for d_str in ("2026-06-15", "2026-12-15"):
+                    for s in range(96):
+                        # 00:00-02:00 (0..7) valley1, 08:00-10:00 (32..39) peak1, 12:00-14:00 (48..55) valley2, 19:00-21:00 (76..83) peak2
+                        if 0 <= s <= 7:
+                            p = 20.0
+                        elif 32 <= s <= 39:
+                            p = 450.0
+                        elif 48 <= s <= 55:
+                            p = 10.0
+                        elif 76 <= s <= 83:
+                            p = 500.0
+                        else:
+                            p = 250.0
+                        w.writerow([d_str, f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", p, p])
+
+            # Baseline without --c1-summary
+            res_base = spb.run_backtest(csv_path, t / "base", power_mw=100.0, energy_mwh=200.0, horizon="daily_reset")
+
+            # 1) --c1-summary only (default: NOT enforced in LP)
+            out_ref = t / "ref"
+            rc_ref = spb.main(["--input", str(csv_path), "--out-dir", str(out_ref), "--power-mw", "100", "--energy-mwh", "200", "--horizon", "daily_reset", "--c1-summary", str(c1_path)])
+            self.assertEqual(rc_ref, 0)
+            res_ref = json.loads((out_ref / "backtest_summary.json").read_text(encoding="utf-8"))
+            self.assertFalse(res_ref["c1_limits"]["enforced_in_lp"])
+            self.assertAlmostEqual(res_ref["scenarios"]["da_causal_baseline"]["sample_revenue_yuan"], res_base["scenarios"]["da_causal_baseline"]["sample_revenue_yuan"], places=2)
+            self.assertIn("未在LP硬截断", (out_ref / "spot.table.md").read_text(encoding="utf-8"))
+            m_ref = re.search(r"const D = (\{.*?\});\n", (out_ref / "spot_audit_dashboard.html").read_text(encoding="utf-8"))
+            self.assertIsNotNone(m_ref)
+            d_ref = json.loads(m_ref.group(1))
+            self.assertEqual(d_ref["c1_limits"]["charge_limit_mw"], 40.0)
+            self.assertFalse(d_ref["c1_limits"]["enforced_in_lp"])
+
+            # 2) --c1-summary + --enforce-c1-cap --c1-months 6 --c1-hours 10-22
+            out_cap = t / "cap"
+            rc_cap = spb.main([
+                "--input", str(csv_path), "--out-dir", str(out_cap), "--power-mw", "100", "--energy-mwh", "200",
+                "--horizon", "daily_reset", "--c1-summary", str(c1_path), "--enforce-c1-cap", "--c1-months", "6", "--c1-hours", "10-22",
+            ])
+            self.assertEqual(rc_cap, 0)
+            res_cap = json.loads((out_cap / "backtest_summary.json").read_text(encoding="utf-8"))
+            self.assertTrue(res_cap["c1_limits"]["enforced_in_lp"])
+            self.assertIn("LP硬截断已启用", (out_cap / "spot.table.md").read_text(encoding="utf-8"))
+            m_cap = re.search(r"const D = (\{.*?\});\n", (out_cap / "spot_audit_dashboard.html").read_text(encoding="utf-8"))
+            self.assertIsNotNone(m_cap)
+            d_cap = json.loads(m_cap.group(1))
+            pc_jun = d_cap["scenarios_trace"]["da_causal_baseline"]["days"][0]["pc"]
+            pc_dec = d_cap["scenarios_trace"]["da_causal_baseline"]["days"][-1]["pc"]
+            # June 10:00-22:00 (slots 40..87) capped <= 40.0 MW
+            self.assertLessEqual(max(pc_jun[40:88]), 40.0 + 1e-4)
+            # June 00:00-06:00 (slots 0..23) still allowed > 40.0 MW
+            self.assertGreater(max(pc_jun[0:24]), 40.0)
+            # December 10:00-22:00 (slots 40..87) NOT capped > 40.0 MW
+            self.assertGreater(max(pc_dec[40:88]), 40.0)
+            self.assertLess(res_cap["scenarios"]["da_causal_baseline"]["sample_revenue_yuan"], res_ref["scenarios"]["da_causal_baseline"]["sample_revenue_yuan"])
+
+            # 3) --enforce-c1-cap without --c1-summary -> non-zero error
+            self.assertNotEqual(spb.main(["--input", str(csv_path), "--out-dir", str(t / "bad_cap"), "--enforce-c1-cap"]), 0)
+            with self.assertRaises(ValueError):
+                spb.run_backtest(csv_path, t / "bad_cap2", enforce_c1_cap=True)
+
+    def test_t11_dashboard_root_mirror_delivery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            csv_path = t / "mirror.csv"
+            with csv_path.open("w", encoding="utf-8-sig", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["日期", "时点", "日前出清价格", "实时出清价格"])
+                for s in range(96):
+                    p = 50.0 if 40 <= s <= 55 else (420.0 if 72 <= s <= 83 else 200.0)
+                    w.writerow(["2026-05-01", f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}", p, p * 1.05])
+
+            run_root = t / "run"
+            # 1) Primary modules/spot_backtest -> root 储能现货回测审计看板.html
+            out_main = run_root / "modules" / "spot_backtest"
+            spb.run_backtest(csv_path, out_main)
+            mod_html = out_main / "spot_audit_dashboard.html"
+            root_html = run_root / "储能现货回测审计看板.html"
+            self.assertTrue(mod_html.is_file())
+            self.assertTrue(root_html.is_file())
+            self.assertEqual(mod_html.read_text(encoding="utf-8"), root_html.read_text(encoding="utf-8"))
+
+            # 2) Variant modules/spot_backtest_baseline -> root 储能现货回测审计看板_baseline.html
+            out_var = run_root / "modules" / "spot_backtest_baseline"
+            spb.run_backtest(csv_path, out_var)
+            var_mod_html = out_var / "spot_audit_dashboard.html"
+            var_root_html = run_root / "储能现货回测审计看板_baseline.html"
+            self.assertTrue(var_mod_html.is_file())
+            self.assertTrue(var_root_html.is_file())
+            self.assertEqual(var_mod_html.read_text(encoding="utf-8"), var_root_html.read_text(encoding="utf-8"))
+
+            # 3) Standalone output dir (parent != modules) -> must NOT write mirror in parent
+            out_standalone = t / "standalone_out"
+            spb.run_backtest(csv_path, out_standalone)
+            self.assertTrue((out_standalone / "spot_audit_dashboard.html").is_file())
+            self.assertEqual(list(t.glob("储能现货回测审计看板*.html")), [])
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import argparse
 import csv
 import hashlib
 import json
+import re
 from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
@@ -596,26 +597,48 @@ def build_anchors(scenarios: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return anchors
 
 
-def render_c1_table(scenarios: list[dict[str, Any]]) -> str:
+_SEVERITY_RANK = {"both_exceeded": 0, "discharge_exceeded": 1, "charge_exceeded": 2, "at_boundary": 3}
+
+
+def _sanitize_table_cell(text: Any) -> str:
+    cleaned = re.sub(r"\s*[~～]\s*", " - ", str(text or ""))
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _max_cd_util(sc: dict[str, Any]) -> float:
+    vals = [float(sc[k]["utilization_pct"]) for k in ("charge", "discharge") if isinstance(sc.get(k), dict) and sc[k].get("utilization_pct") is not None]
+    return max(vals) if vals else float(sc.get("max_utilization_pct") or 0.0)
+
+
+def render_c1_table(scenarios: list[dict[str, Any]], full_table: bool = False) -> str:
     def fmt_action(m: dict[str, Any] | None) -> str:
-        if m is None:
-            return "未披露"
-        return f"{decimal_text(Decimal(str(m['monitored_value_mw'])))} MW ({m['utilization_pct']:.2f}%)"
+        return "未披露" if m is None else f"{decimal_text(Decimal(str(m['monitored_value_mw'])))} MW ({m['utilization_pct']:.2f}%)"
+
+    if len(scenarios) <= 12 or full_table:
+        display_rows, rem_cnt = scenarios, 0
+    else:
+        non_within = sorted(
+            (s for s in scenarios if s.get("composite_status") != "within_limit"),
+            key=lambda s: (_SEVERITY_RANK.get(s.get("composite_status", ""), 9), -_max_cd_util(s), -float(s.get("restricted_power_mw") or 0.0), s.get("scenario_id", "")),
+        )
+        within_sorted = sorted((s for s in scenarios if s.get("composite_status") == "within_limit"), key=lambda s: (-_max_cd_util(s), s.get("scenario_id", "")))
+        display_rows = non_within + within_sorted[:5]
+        rem_cnt = max(0, len(within_sorted) - 5)
 
     lines = [
         "<!-- engine:c1 -->",
         "| 场景 | 年份/运行方式 | 监测对象 | 基准(MW) | 充电(MW/负载率) | 放电(MW/负载率) | 限值(MW) | 综合状态 | 受限功率(MW) |",
         "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
-    for sc in scenarios:
+    for sc in display_rows:
         season = SEASON_LABELS.get(sc["season"], sc["season"])
-        mode = f"{sc['year']} {season} {sc['operation_mode']}".strip()
+        mode = _sanitize_table_cell(f"{sc['year']} {season} {sc['operation_mode']}")
+        sid, obj, comp_cn = _sanitize_table_cell(sc["scenario_id"]), _sanitize_table_cell(sc["monitored_object"]), _sanitize_table_cell(sc["composite_status_label"])
         base_txt = f"{decimal_text(Decimal(str(sc['baseline']['monitored_value_mw'])))} MW" if sc["baseline"] else "未披露"
-        limit_txt = decimal_text(Decimal(str(sc["limit_mw"])))
-        rest_txt = decimal_text(Decimal(str(sc["restricted_power_mw"])))
-        lines.append(
-            f"| {sc['scenario_id']} | {mode} | {sc['monitored_object']} | {base_txt} | {fmt_action(sc['charge'])} | {fmt_action(sc['discharge'])} | {limit_txt} | {sc['composite_status_label']} | {rest_txt} |"
-        )
+        limit_txt, rest_txt = decimal_text(Decimal(str(sc["limit_mw"]))), decimal_text(Decimal(str(sc["restricted_power_mw"])))
+        lines.append(f"| {sid} | {mode} | {obj} | {base_txt} | {fmt_action(sc['charge'])} | {fmt_action(sc['discharge'])} | {limit_txt} | {comp_cn} | {rest_txt} |")
+    if rem_cnt > 0:
+        lines.append(f"| SUMMARY-PASS | - | 其余 {rem_cnt} 项双向通过工况（全量明细见 c1_results.json） | - | - | - | - | 双向通过 | 0 |")
     lines.append("<!-- /engine -->")
     return "\n".join(lines) + "\n"
 
@@ -688,7 +711,7 @@ def output_csv_row(row: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def run_c1(facts_path: Path, out_dir: Path, run_dir: Path | None = None) -> dict[str, Any]:
+def run_c1(facts_path: Path, out_dir: Path, run_dir: Path | None = None, full_table: bool = False) -> dict[str, Any]:
     payload: dict[str, Any] = {}
     if facts_path.exists():
         payload = json.loads(facts_path.read_text(encoding="utf-8"))
@@ -753,7 +776,7 @@ def run_c1(facts_path: Path, out_dir: Path, run_dir: Path | None = None) -> dict
     }
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    table_md = render_c1_table(scenarios)
+    table_md = render_c1_table(scenarios, full_table=full_table)
     (out_dir / "c1_results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     with (out_dir / "c1_scenario_matrix.csv").open("w", encoding="utf-8-sig", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=C1_HEADER)
@@ -761,6 +784,17 @@ def run_c1(facts_path: Path, out_dir: Path, run_dir: Path | None = None) -> dict
         writer.writerows(output_csv_row(r) for r in eligible_rows)
     (out_dir / "c1.table.md").write_text(table_md, encoding="utf-8")
     (out_dir / "c1_summary.md").write_text(render_summary_md(results, table_md), encoding="utf-8")
+    if out_dir.parent.name == "modules" and (out_dir.parent.parent / "file_manifest.json").is_file():
+        try:
+            try:
+                from scripts import doc_tool
+            except ImportError:
+                import doc_tool  # type: ignore[no-redef]
+            rec_fn = getattr(doc_tool, "record_executed_module", None)
+            if callable(rec_fn):
+                rec_fn(out_dir.parent.parent, "grid_access", "ready")
+        except Exception:
+            pass
     return results
 
 
@@ -770,6 +804,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run", type=Path, help="Run directory containing modules/grid_access/grid_access_facts.json")
     parser.add_argument("--facts", type=Path, help="Direct path to grid_access_facts.json")
     parser.add_argument("--out-dir", type=Path, help="Output directory (defaults to <run>/modules/grid_access or <facts_dir>)")
+    parser.add_argument("--full-table", action="store_true", default=False, help="Render all rows in c1.table.md without compact summary")
     args = parser.parse_args(argv)
 
     if not args.run and not args.facts:
@@ -782,7 +817,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         out_dir = facts_path.parent
 
-    res = run_c1(facts_path, out_dir, run_dir=args.run)
+    res = run_c1(facts_path, out_dir, run_dir=args.run, full_table=args.full_table)
     print(json.dumps({"engine": "c1", "support_status": res["support_status"], "worst_composite_status": res["summary"]["worst_composite_status"], "max_restricted_power_mw": res["summary"]["max_restricted_power_mw"]}, ensure_ascii=False))
     return 0
 

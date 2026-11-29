@@ -166,7 +166,7 @@ class TestReportLint(unittest.TestCase):
                     }
                 ],
             )
-            res = report_lint.lint_report(report, run_dir=tmp_path, asset_type="grid_storage")
+            res = report_lint.lint_report(report, run_dir=tmp_path, asset_type="auto")
             self.assertEqual(res["exit_code"], 0)
             self.assertEqual(res["hard_blocks"], [])
             self.assertEqual(res["stats"]["closed_citations"], 2)
@@ -668,6 +668,222 @@ class TestReportLint(unittest.TestCase):
             self.assertEqual(res["exit_code"], 2)
             hb6 = [i for i in res["hard_blocks"] if i["rule_id"] == "HB6"]
             self.assertTrue(any("未生效或违例约束" in i["message"] for i in hb6))
+
+    @staticmethod
+    def _full_grid_storage_h2_sections() -> list[str]:
+        return [
+            "## 0. 十分钟 Takeaway",
+            "## 1. 文件读取情况",
+            "## 2. 交易主体与关系",
+            "## 3. 项目资产与合规建设条件",
+            "## 4. 可研报告核心提取与时效性校验",
+            "## 5. 接入系统、潮流与断面分析（含 C1 双向校核）",
+            "## 6. 收益模式、工作簿审计与现货回测复核",
+            "## 7. 运营合同与现金流兜底",
+            "## 8. 省级政策与市场机制扫描",
+            "## 9. 担保、征信与主体实力",
+            "## 10. 风险提示与待核验项",
+            "## 11. 补材料清单",
+            "## 12. 项目级访谈 QA",
+            "## 证据索引",
+        ]
+
+    def test_hb4_grid_storage_sections_standard_vs_quick_and_full(self) -> None:
+        sections = self._full_grid_storage_h2_sections()
+        missing_4_12 = [s for s in sections if "可研" not in s and "访谈" not in s]
+        with tempfile.TemporaryDirectory() as td:
+            tmp_path = Path(td)
+            report = tmp_path / "report.md"
+            report.write_text(_valid_header() + "\n\n".join(missing_4_12) + "\n", encoding="utf-8")
+            _write_manifest(tmp_path)
+            res_std = report_lint.lint_report(report, run_dir=tmp_path, asset_type="grid_storage")
+            self.assertEqual(res_std["exit_code"], 2)
+            hb4_msgs = [b["message"] for b in res_std["hard_blocks"] if b["rule_id"] == "HB4"]
+            self.assertTrue(any("可研核验" in m for m in hb4_msgs))
+            self.assertTrue(any("访谈QA" in m for m in hb4_msgs))
+
+            _write_manifest(
+                tmp_path,
+                run={"mode": "quick_takeaway", "planned_modules": [], "executed_modules": {}, "skipped_reason": "", "coverage": {"unread_low_text_pages": 0}},
+            )
+            res_qt = report_lint.lint_report(report, run_dir=tmp_path, asset_type="grid_storage")
+            self.assertEqual(res_qt["exit_code"], 0)
+            self.assertEqual(res_qt["hard_blocks"], [])
+            sw_sec = [w["message"] for w in res_qt["soft_warnings"] if w["rule_id"] == "SW-SECTION"]
+            self.assertEqual(len(sw_sec), 2)
+
+            report.write_text(_valid_header() + "\n\n".join(sections) + "\n", encoding="utf-8")
+            _write_manifest(tmp_path)
+            res_ok = report_lint.lint_report(report, run_dir=tmp_path, asset_type="grid_storage")
+            self.assertEqual(res_ok["exit_code"], 0)
+            self.assertEqual(res_ok["hard_blocks"], [])
+
+    def test_hb5_engine_block_cjk_tilde_and_prose_range_tilde_blocked(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp_path = Path(td)
+            mod_dir = tmp_path / "modules" / "grid_access"
+            mod_dir.mkdir(parents=True)
+            bad_table = "<!-- engine:c1 -->\n| 场景 | 线路 | 负载 |\n|---|---|---:|\n| S1 | 甲~乙单回 | 100 |\n<!-- /engine -->\n"
+            (mod_dir / "c1.table.md").write_text(bad_table, encoding="utf-8")
+            (mod_dir / "c1_results.json").write_text(
+                json.dumps({"engine": "c1", "table_file": "c1.table.md", "anchors": []}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            report = tmp_path / "report.md"
+            report.write_text(
+                _valid_header() + _valid_body() + "\n建设期为 2026~2027 年。\n\n" + bad_table,
+                encoding="utf-8",
+            )
+            res = report_lint.lint_report(report, run_dir=tmp_path)
+            self.assertEqual(res["exit_code"], 2)
+            hb5 = [b for b in res["hard_blocks"] if b["rule_id"] == "HB5"]
+            self.assertEqual(len(hb5), 2)
+
+            safe_table = bad_table.replace("甲~乙单回", "甲 - 乙单回")
+            (mod_dir / "c1.table.md").write_text(safe_table, encoding="utf-8")
+            report.write_text(
+                _valid_header()
+                + _valid_body()
+                + "\n建设期 2026 - 2027 年；代码 `甲~乙单回`、路径 ~/docs/a 与 https://example.com/~u 安全。\n"
+                + "```text\n甲~乙单回\n2026~2027\n```\n"
+                + safe_table,
+                encoding="utf-8",
+            )
+            res_ok = report_lint.lint_report(report, run_dir=tmp_path)
+            self.assertEqual(res_ok["exit_code"], 0)
+
+    def test_hb2_partial_final_forged_ready_and_all_ready_soft_warning(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp_path = Path(td)
+            report = tmp_path / "report.md"
+            report.write_text(
+                _valid_header(stage="partial_final", modules="grid_access(ready); spot_backtest(ready)") + _valid_body(),
+                encoding="utf-8",
+            )
+            _write_manifest(
+                tmp_path,
+                run={"mode": "standard", "planned_modules": ["grid_access", "spot_backtest"], "executed_modules": {"grid_access": {"status": "ready"}}, "skipped_reason": "", "coverage": {"unread_low_text_pages": 0}},
+            )
+            res_bad = report_lint.lint_report(report, run_dir=tmp_path)
+            self.assertEqual(res_bad["exit_code"], 2)
+            hb2_msgs = [b["message"] for b in res_bad["hard_blocks"] if b["rule_id"] == "HB2"]
+            self.assertTrue(any("spot_backtest" in m for m in hb2_msgs))
+
+            _write_manifest(
+                tmp_path,
+                run={
+                    "mode": "standard",
+                    "planned_modules": ["grid_access", "spot_backtest"],
+                    "executed_modules": {"grid_access": {"status": "ready"}, "spot_backtest": {"status": "ready"}},
+                    "skipped_reason": "",
+                    "coverage": {"unread_low_text_pages": 0},
+                },
+            )
+            res_warn = report_lint.lint_report(report, run_dir=tmp_path)
+            self.assertEqual(res_warn["exit_code"], 0)
+            self.assertEqual(res_warn["hard_blocks"], [])
+            self.assertTrue(any(w["rule_id"] == "SW-STAGE" for w in res_warn["soft_warnings"]))
+
+    def test_sw3_stale_relative_date_and_id_prefix_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            run_a = Path(td) / "run_a"
+            run_a.mkdir()
+            report_a = run_a / "report.md"
+            report_a.write_text(
+                _valid_header()
+                + "## 0. 十分钟 Takeaway\n\n距 2026-09-01 仅剩数月，距 2027-02-01 还有两个月。[E-001](#e-001)\n\n"
+                + "## 1. 风险提示与待核验项\n\n无。\n\n"
+                + "## 2. 证据索引\n\n### E-001\n\n本地材料。\n",
+                encoding="utf-8",
+            )
+            _write_csv(
+                run_a / "evidence_index.csv",
+                ["id", "source_type", "source_file", "locator", "claim", "retrieved_at"],
+                [
+                    {"id": "E-001", "source_type": "local", "source_file": "a.pdf", "locator": "p.1", "claim": "c", "retrieved_at": ""},
+                    {"id": "F-002", "source_type": "web", "source_file": "https://nea.gov.cn", "locator": "1", "claim": "c", "retrieved_at": "2026-11-26"},
+                    {"id": "F-003", "source_type": "engine", "source_file": "c1.json", "locator": "1", "claim": "c", "retrieved_at": ""},
+                ],
+            )
+            res_a = report_lint.lint_report(report_a, run_dir=run_a)
+            self.assertEqual(res_a["exit_code"], 0)
+            sw3_a = [w for w in res_a["soft_warnings"] if w["rule_id"] == "SW3"]
+            stale_a = [w for w in sw3_a if w["rule_name"] == "stale_relative_date_claim"]
+            prefix_a = [w for w in sw3_a if w["rule_name"] == "evidence_id_prefix_mismatch"]
+            self.assertEqual(len(stale_a), 1)
+            self.assertIn("2026-09-01", stale_a[0]["message"])
+            self.assertEqual(len(prefix_a), 3)
+
+            run_b = Path(td) / "test_project_20261126"
+            run_b.mkdir()
+            report_b = run_b / "report.md"
+            report_b.write_text(
+                _valid_header() + _valid_body() + "\n距离2026年10月15日不足一月。\n",
+                encoding="utf-8",
+            )
+            res_b = report_lint.lint_report(report_b, run_dir=run_b)
+            self.assertEqual(res_b["exit_code"], 0)
+            sw3_b = [w for w in res_b["soft_warnings"] if w["rule_id"] == "SW3"]
+            self.assertEqual(len(sw3_b), 1)
+            self.assertIn("2026-11-26", sw3_b[0]["message"])
+
+    def test_hb6_multi_dir_spot_backtest_variants(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp_path = Path(td)
+            main_dir = tmp_path / "modules" / "spot_backtest"
+            base_dir = tmp_path / "modules" / "spot_backtest_baseline"
+            main_dir.mkdir(parents=True, exist_ok=True)
+            base_dir.mkdir(parents=True, exist_ok=True)
+
+            main_tbl = "| 情景 | 年化净收益(万元) |\n|---|---:|\n| DA基准 | 1000.00 |\n"
+            base_tbl = "| 情景 | 年化净收益(万元) |\n|---|---:|\n| DA基准 | 1250.00 |\n"
+            (main_dir / "spot.table.md").write_text(f"<!-- engine:spot_backtest -->\n{main_tbl}<!-- /engine -->\n", encoding="utf-8")
+            (base_dir / "spot.table.md").write_text(f"<!-- engine:spot_backtest -->\n{base_tbl}<!-- /engine -->\n", encoding="utf-8")
+            (main_dir / "backtest_summary.json").write_text(json.dumps({
+                "engine": "spot_backtest", "table_file": "spot.table.md",
+                "anchors": [{"key": "da_annual", "value": 1000.00, "unit": "万元", "decimals": 2, "display": "1000.00 万元", "prose": True}],
+            }, ensure_ascii=False), encoding="utf-8")
+            (base_dir / "backtest_summary.json").write_text(json.dumps({
+                "engine": "spot_backtest", "table_file": "spot.table.md",
+                "anchors": [{"key": "da_annual", "value": 1250.00, "unit": "万元", "decimals": 2, "display": "1250.00 万元", "prose": True}],
+            }, ensure_ascii=False), encoding="utf-8")
+
+            report = tmp_path / "report.md"
+            # 1) Only primary block embedded -> passes without HB6 false failure on auxiliary baseline dir
+            report.write_text(
+                _valid_header() + _valid_body() + "\n主测算年化净收益 1000.00 万元。\n\n"
+                + f"<!-- engine:spot_backtest -->\n{main_tbl}<!-- /engine -->\n",
+                encoding="utf-8",
+            )
+            res1 = report_lint.lint_report(report, run_dir=tmp_path)
+            self.assertTrue(res1["passed"])
+            self.assertEqual(res1["exit_code"], 0)
+            self.assertEqual(res1["hard_block_count"], 0)
+            self.assertEqual(res1["stats"]["engines_checked"], ["spot_backtest"])
+
+            # 2) Both primary and :baseline variant blocks embedded and matching -> passes
+            report.write_text(
+                _valid_header() + _valid_body() + "\n主测算年化净收益 1000.00 万元。\n\n"
+                + f"<!-- engine:spot_backtest -->\n{main_tbl}<!-- /engine -->\n\n"
+                + f"<!-- engine:spot_backtest:baseline -->\n{base_tbl}<!-- /engine -->\n",
+                encoding="utf-8",
+            )
+            res2 = report_lint.lint_report(report, run_dir=tmp_path)
+            self.assertTrue(res2["passed"])
+            self.assertEqual(res2["exit_code"], 0)
+            self.assertIn("spot_backtest:baseline", res2["stats"]["engines_checked"])
+
+            # 3) Tamper digit inside :baseline variant block -> triggers HB6 multiset hard block
+            bad_base_tbl = base_tbl.replace("1250.00", "1251.00")
+            report.write_text(
+                _valid_header() + _valid_body() + "\n主测算年化净收益 1000.00 万元。\n\n"
+                + f"<!-- engine:spot_backtest -->\n{main_tbl}<!-- /engine -->\n\n"
+                + f"<!-- engine:spot_backtest:baseline -->\n{bad_base_tbl}<!-- /engine -->\n",
+                encoding="utf-8",
+            )
+            res3 = report_lint.lint_report(report, run_dir=tmp_path)
+            self.assertEqual(res3["exit_code"], 2)
+            self.assertTrue(any(b["rule_id"] == "HB6" and "多重集" in b["message"] for b in res3["hard_blocks"]))
 
 
 if __name__ == "__main__":

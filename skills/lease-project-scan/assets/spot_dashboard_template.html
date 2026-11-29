@@ -1,0 +1,1297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>储能现货 96 点电价与运行审计看板</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --blue: #1d4ed8;
+    --purple: #9333ea;
+    --orange: #ea580c;
+    --teal: #0f766e;
+    --red: #dc2626;
+    --amber: #d97706;
+    --green: #15803d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1580px; margin: 0 auto; padding: 14px 16px 28px; }
+  .header-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }
+  .header-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .title { margin: 0; font-size: 18px; font-weight: 700; color: var(--text); }
+  .subline { margin-top: 6px; color: #334155; font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  .upsample-pill {
+    display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px;
+    background: #fffbeb; color: #b45309; border: 1px solid #fde68a; font-size: 11px; font-weight: 600;
+  }
+  .badges-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    border: 1px solid transparent;
+  }
+  .badge-btn { cursor: pointer; font-family: inherit; transition: opacity 0.12s ease; }
+  .badge-btn:hover { opacity: 0.88; }
+  .badge-ok { background: #f0fdf4; color: #166534; border-color: #bbf7d0; }
+  .badge-warn { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+  .badge-err { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+  .badge-info { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+  .audit-drawer {
+    display: none; margin-top: 8px; padding: 9px 12px; border-radius: 8px;
+    background: #f8fafc; border: 1px solid var(--border);
+    font-size: 11.5px; color: #334155;
+  }
+  .audit-drawer.open { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px 14px; }
+  .audit-item { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px dashed #e2e8f0; }
+  .audit-item strong { color: #0f172a; font-variant-numeric: tabular-nums; }
+  .scen-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .scen-btn {
+    padding: 7px 13px; border-radius: 8px; border: 1px solid #cbd5e1;
+    background: #fff; color: #1e293b; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: all 0.12s ease; font-family: inherit;
+  }
+  .scen-btn:hover:not(:disabled) { border-color: var(--blue); color: var(--blue); }
+  .scen-btn.active { background: #1e3a8a; color: #fff; border-color: #1e3a8a; }
+  .scen-btn:disabled { background: #f1f5f9; color: #94a3b8; border-color: #e2e8f0; cursor: not-allowed; }
+  .scen-explainer {
+    margin-top: 10px; padding: 8px 12px; border-radius: 8px;
+    border: 1px solid #cbd5e1; border-left-width: 4px;
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 14px;
+    font-size: 12px;
+  }
+  .scen-explainer.tone-base { background: #f1f5f9; border-color: #cbd5e1; border-left-color: #1d4ed8; color: #1e293b; }
+  .scen-explainer.tone-warn { background: #fffbeb; border-color: #fde68a; border-left-color: #d97706; color: #92400e; }
+  .scen-explainer.tone-stress { background: #fef2f2; border-color: #fecaca; border-left-color: #dc2626; color: #991b1b; }
+  .explainer-txt { flex: 1; min-width: 240px; }
+  .glossary-btn {
+    padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(15, 23, 42, 0.18);
+    background: rgba(255, 255, 255, 0.85); color: #1e293b; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; white-space: nowrap; font-family: inherit;
+  }
+  .glossary-btn:hover { background: #fff; border-color: var(--blue); color: var(--blue); }
+  .glossary-drawer {
+    display: none; margin-top: 8px; gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  }
+  .glossary-drawer.open { display: grid; }
+  .gloss-card {
+    background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px;
+  }
+  .gloss-card h4 { margin: 0 0 4px; font-size: 12px; color: #0f172a; }
+  .gloss-card p { margin: 0; font-size: 11.5px; color: #475569; line-height: 1.5; }
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(6, minmax(150px, 1fr));
+    gap: 10px; margin-bottom: 12px;
+  }
+  .kpi-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 9px;
+    padding: 10px 12px;
+  }
+  .kpi-label { font-size: 11.5px; color: var(--muted); }
+  .kpi-val { font-size: 16.5px; font-weight: 700; margin-top: 3px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+  .main-grid { display: flex; gap: 12px; align-items: stretch; }
+  .sidebar {
+    width: 248px; flex-shrink: 0; background: var(--card);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px; display: flex; flex-direction: column; max-height: 710px;
+  }
+  .filter-grid { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+  .f-btn {
+    padding: 3px 7px; border-radius: 6px; border: 1px solid #cbd5e1;
+    background: #f8fafc; color: #334155; font-size: 11px; cursor: pointer; font-family: inherit;
+  }
+  .f-btn.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .search-wrap { position: relative; margin-bottom: 6px; }
+  .search-box {
+    width: 100%; padding: 6px 26px 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px;
+    font-size: 12px; outline: none; font-family: inherit;
+  }
+  .search-box:focus { border-color: var(--blue); }
+  .search-clear {
+    position: absolute; right: 5px; top: 50%; transform: translateY(-50%);
+    width: 18px; height: 18px; border: none; border-radius: 50%;
+    background: #e2e8f0; color: #475569; font-size: 12px; line-height: 18px;
+    text-align: center; cursor: pointer; display: none; padding: 0;
+  }
+  .search-clear.show { display: block; }
+  .sort-row { display: flex; gap: 4px; margin-bottom: 6px; }
+  .sort-btn {
+    flex: 1; padding: 3px 4px; border-radius: 5px; border: 1px solid #cbd5e1;
+    background: #fff; color: #475569; font-size: 11px; cursor: pointer; font-family: inherit;
+  }
+  .sort-btn.active { background: #eff6ff; color: var(--blue); border-color: #93c5fd; font-weight: 600; }
+  .list-meta { font-size: 11px; color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .day-list { flex: 1; overflow-y: auto; border-top: 1px solid var(--border); padding-top: 4px; }
+  .day-item {
+    padding: 6px 7px; border-radius: 6px; cursor: pointer; margin-bottom: 3px;
+    border: 1px solid transparent; display: flex; flex-direction: column; gap: 2px;
+  }
+  .day-item:hover { background: #f1f5f9; }
+  .day-item.active { background: #eff6ff; border-color: #93c5fd; }
+  .day-row-top { display: flex; justify-content: space-between; font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .day-tags { display: flex; flex-wrap: wrap; gap: 3px; }
+  .tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; font-weight: 600; }
+  .tag-inv { background: #fee2e2; color: #b91c1c; }
+  .tag-neg { background: #ffedd5; color: #c2410c; }
+  .tag-zero { background: #dcfce7; color: #15803d; }
+  .tag-carry { background: #ccfbf1; color: #0f766e; }
+  .tag-inc { background: #e2e8f0; color: #475569; }
+  .tag-role-base { background: #dbeafe; color: #1e40af; }
+  .tag-role-cap { background: #f1f5f9; color: #334155; }
+  .tag-role-upper { background: #fef3c7; color: #92400e; }
+  .tag-role-stress { background: #fee2e2; color: #991b1b; }
+  .charts-panel {
+    flex: 1; min-width: 0; background: var(--card);
+    border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+    position: relative;
+  }
+  .day-toolbar {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 10px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
+  }
+  .day-title { font-size: 14px; font-weight: 700; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .nav-btns { display: flex; gap: 6px; }
+  .nav-btn {
+    padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 6px;
+    background: #fff; cursor: pointer; font-size: 12px; font-weight: 600; font-family: inherit;
+  }
+  .nav-btn:hover:not(:disabled) { border-color: var(--blue); color: var(--blue); }
+  .nav-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .c1-banner {
+    font-size: 11.5px; color: #5b21b6; background: #f5f3ff; border: 1px solid #ddd6fe;
+    padding: 5px 9px; border-radius: 6px; margin-bottom: 6px; display: none;
+  }
+  .price-legend-bar {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 8px; margin-bottom: 4px;
+  }
+  .chart-subtitle { font-size: 12px; font-weight: 700; color: #1e293b; }
+  .legend-bar {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 8px; margin: 6px 0 4px; padding: 5px 8px; background: #f8fafc; border-radius: 6px;
+    border: 1px solid var(--border);
+  }
+  .legend-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .leg-btn {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px;
+    border-radius: 5px; border: 1px solid #cbd5e1; background: #fff;
+    font-size: 11.5px; cursor: pointer; color: #1e293b; font-family: inherit;
+  }
+  .leg-btn.off { opacity: 0.42; text-decoration: line-through; }
+  .leg-static {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px;
+    border-radius: 5px; border: 1px solid #e2e8f0; background: #fff;
+    font-size: 11.5px; color: #475569;
+  }
+  .swatch { width: 12px; height: 10px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
+  .swatch-line { width: 16px; height: 0; border-top: 2.2px solid #1d4ed8; display: inline-block; flex-shrink: 0; }
+  .svg-box { width: 100%; overflow: hidden; }
+  svg.chart { width: 100%; height: auto; display: block; user-select: none; }
+  .tooltip {
+    position: fixed; pointer-events: none; z-index: 50; display: none;
+    background: rgba(15, 23, 42, 0.96); color: #f8fafc;
+    border-radius: 8px; padding: 9px 11px; font-size: 11.5px;
+    min-width: 260px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+    font-variant-numeric: tabular-nums;
+  }
+  .tt-row { display: flex; justify-content: space-between; gap: 14px; margin-top: 3px; }
+  .tt-head { font-weight: 700; border-bottom: 1px solid rgba(148, 163, 184, 0.35); padding-bottom: 4px; margin-bottom: 4px; }
+  .tables-grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 12px; }
+  .table-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; overflow-x: auto;
+  }
+  .table-card h3 { margin: 0 0 8px; font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child, th:last-child, td:last-child { text-align: left; }
+  th { background: #f8fafc; color: #334155; font-weight: 600; }
+  tr.month-row:hover { background: #eff6ff; cursor: pointer; }
+  @media (max-width: 1180px) {
+    .kpi-grid { grid-template-columns: repeat(3, minmax(140px, 1fr)); }
+    .main-grid { flex-direction: column; }
+    .sidebar { width: 100%; max-height: 290px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header-card">
+    <div class="header-top">
+      <div>
+        <h1 class="title" id="hdrTitle">储能现货 96 点电价与运行审计看板</h1>
+        <div class="subline" id="hdrSub"></div>
+      </div>
+      <div class="scen-bar" id="scenBar"></div>
+    </div>
+    <div class="scen-explainer tone-base" id="scenExplainer">
+      <div class="explainer-txt" id="explainerTxt"></div>
+      <button class="glossary-btn" id="glossaryToggleBtn" type="button">口径与术语说明 ▾</button>
+    </div>
+    <div class="glossary-drawer" id="glossaryDrawer">
+      <div class="gloss-card">
+        <h4>日前电价 vs 实时电价</h4>
+        <p>日前电价在运行前一日出清锁定，是储能申报与可执行策略的依据；实时电价在运行当日每 15 分钟实际出清，波动更剧烈，两者之差反映预测偏差风险。</p>
+      </div>
+      <div class="gloss-card">
+        <h4>保本线（套利盈亏平衡放电价）</h4>
+        <p>基于当日充电加权成本、往返效率损耗与双侧费用折算出的最低保本放电电价；高于保本线放电才产生净套利收益。</p>
+      </div>
+      <div class="gloss-card">
+        <h4>C1 接入限值</h4>
+        <p>电网接入校核得出的变电站/断面充放电功率红线，用于识别主变或线路瓶颈对储能满发满充的压制风险。</p>
+      </div>
+      <div class="gloss-card">
+        <h4>等效循环 / 跨日结转余能</h4>
+        <p>日等效循环次数 = 当日放电量 ÷ 可用容量；跨日结转余能指 24:00 留存至次日继续利用的电池余量（期末最后一日余能不计入收益）。</p>
+      </div>
+    </div>
+    <div class="badges-row" id="badgesRow"></div>
+    <div class="audit-drawer" id="auditDrawer"></div>
+  </div>
+
+  <div class="kpi-grid" id="kpiGrid"></div>
+
+  <div class="main-grid">
+    <aside class="sidebar">
+      <div class="filter-grid" id="filterGrid"></div>
+      <div class="search-wrap">
+        <input type="text" class="search-box" id="dateSearch" placeholder="搜索日期（如 2026-01）" />
+        <button class="search-clear" id="searchClearBtn" type="button" title="清除搜索">×</button>
+      </div>
+      <div class="sort-row" id="sortRow">
+        <button class="sort-btn active" data-sort="date" type="button">按日期</button>
+        <button class="sort-btn" data-sort="rev" type="button">按收益↓</button>
+        <button class="sort-btn" data-sort="spread" type="button">按价差↓</button>
+      </div>
+      <div class="list-meta">
+        <span id="listCount">0 / 0 天</span>
+        <span>点击切换 · ←/→翻页</span>
+      </div>
+      <div class="day-list" id="dayList"></div>
+    </aside>
+
+    <section class="charts-panel" id="chartsPanel">
+      <div class="day-toolbar">
+        <div class="day-title" id="dayTitle">-</div>
+        <div class="nav-btns">
+          <button class="nav-btn" id="prevDayBtn" type="button">← 上一天</button>
+          <button class="nav-btn" id="nextDayBtn" type="button">下一天 →</button>
+        </div>
+      </div>
+      <div class="c1-banner" id="c1Banner"></div>
+      <div class="price-legend-bar" id="priceLegendBar"></div>
+      <div class="svg-box">
+        <svg class="chart" id="svgPrice" viewBox="0 0 1220 360"></svg>
+      </div>
+      <div class="legend-bar" id="legendBar"></div>
+      <div class="svg-box">
+        <svg class="chart" id="svgDispatch" viewBox="0 0 1220 250"></svg>
+      </div>
+    </section>
+  </div>
+
+  <div class="tables-grid">
+    <div class="table-card">
+      <h3>6 层标准情景对照汇总表</h3>
+      <table id="scenTable"></table>
+    </div>
+    <div class="table-card">
+      <h3 id="monthlyTitle">分月运行审计汇总表</h3>
+      <table id="monthlyTable"></table>
+    </div>
+  </div>
+</div>
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+const D = __DASHBOARD_DATA__;
+
+(function () {
+  "use strict";
+  const NS = document.getElementById("svgPrice").namespaceURI;
+  const W = 1220, PAD_L = 66, PAD_R = 92, PW = W - PAD_L - PAD_R;
+  const H1 = 360, P1_T = 26, P1_B = 26, PH1 = H1 - P1_T - P1_B;
+  const H2 = 250, P2_T = 22, P2_B = 28, PH2 = H2 - P2_T - P2_B;
+  const COL_W = PW / 96;
+
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+  const el = (tag, attrs, text) => {
+    const node = document.createElementNS(NS, tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    if (text != null) node.textContent = text;
+    return node;
+  };
+  const fmtNum = (v, d = 2) => (v == null || Number.isNaN(v)) ? "-" : Number(v).toFixed(d);
+  const fmtSigned = (v, d = 2) => (v == null || Number.isNaN(v)) ? "-" : (v >= 0 ? "+" : "") + Number(v).toFixed(d);
+  const slotTime = (t) => {
+    const f = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    return `${f(t * 15)} - ${f((t + 1) * 15)}`;
+  };
+  const xEdge = (k) => PAD_L + (k / 96) * PW;
+  const xOf = (t) => PAD_L + ((t + 0.5) / 96) * PW;
+
+  const SCEN_LIST = [
+    {
+      key: "da_causal_baseline",
+      label: "日前出清基准（可执行）",
+      tone: "tone-base",
+      explainer: "口径说明：按前一日公布的「日前电价」提前制定次日充放计划并执行，真实市场可落地，作为项目现货现金流基准估值口径。",
+    },
+    {
+      key: "rt_upper_bound",
+      label: "实时出清上限（理想后视）",
+      tone: "tone-warn",
+      explainer: "口径说明：假设调度系统事前精准预知全天 96 点「实时电价」（理想后视视角，现实中无法提前获知），仅作理论收益天花板参考，不可直接用于项目估值。",
+    },
+    {
+      key: "stress_a_passive_inverted",
+      label: "倒挂日被动受罚（压力情景）",
+      tone: "tone-stress",
+      explainer: "口径说明：针对当日最大峰谷价差不足以覆盖效率损耗与双侧费用的「电价倒挂日」，假设电站因调度或合同约束被迫执行 1 次循环并承担亏损，用于测试极端行情下的现金流底线。",
+    },
+  ];
+
+  const baseFallbackKey = D.scenarios_trace.da_causal_baseline && D.scenarios_trace.da_causal_baseline.available
+    ? "da_causal_baseline"
+    : "rt_upper_bound";
+  let activeScen = SCEN_LIST.find((s) => D.scenarios_trace[s.key] && D.scenarios_trace[s.key].available)?.key || "da_causal_baseline";
+  let activeFilter = "all";
+  let activeSort = "date";
+  let searchText = "";
+  let auditDrawerOpen = false;
+  let glossaryOpen = false;
+  const vis = { daLine: true, rtLine: true, powerBars: true, socLine: true, endpoints: true, c1: true };
+
+  function pickDefaultDayIdx() {
+    const hiIdx = D.days_prices.findIndex((dp) => !dp.inc && dp.high_spread);
+    if (hiIdx >= 0) return hiIdx;
+    const validIdx = D.days_prices.findIndex((dp) => !dp.inc);
+    return validIdx >= 0 ? validIdx : 0;
+  }
+  let selectedDayIdx = pickDefaultDayIdx();
+
+  function resolveDayTrace(scenKey, idx) {
+    const tr = D.scenarios_trace[scenKey];
+    if (!tr || !tr.available) return null;
+    const raw = tr.days[idx];
+    if (raw && raw.same_as_base) {
+      const baseTr = D.scenarios_trace[tr.base_key || baseFallbackKey];
+      return (baseTr && baseTr.days[idx]) || raw;
+    }
+    return raw;
+  }
+
+  function solverLabelCn(solver) {
+    const s = String(solver || "");
+    if (s === "scipy_highs_sparse") return "精确稀疏线性规划（HiGHS）";
+    if (s.startsWith("scipy")) return "精确线性/混合整数规划（HiGHS）";
+    if (s.startsWith("numpy")) return "离线离散动态规划近似";
+    return s || "未知求解器";
+  }
+
+  function getDaySpread(dp) {
+    const useRt = activeScen === "rt_upper_bound" || !D.meta.has_da;
+    if (useRt && dp.spread_rt != null) return dp.spread_rt;
+    if (dp.spread_da != null) return dp.spread_da;
+    return dp.spread_rt != null ? dp.spread_rt : -1;
+  }
+
+  function renderHeader() {
+    const m = D.meta, p = D.params, ab = D.audit_badges;
+    document.getElementById("hdrTitle").textContent = `${m.node} · 储能现货 96 点电价与运行审计看板`;
+    const capTxt = p.fm_reserved_mw > 0
+      ? `全站 ${p.total_power_mw} MW / ${p.total_energy_mwh} MWh → 现货 ${p.power_mw} MW / ${p.energy_mwh} MWh（已扣调频预留 ${p.fm_reserved_mw} MW / ${p.fm_reserved_mwh} MWh）`
+      : `容量 ${p.power_mw} MW / ${p.energy_mwh} MWh（可用 ${p.usable_energy_mwh} MWh）`;
+    const horizonTxt = p.horizon === "daily_reset" ? "日清零（无跨日结转）" : "跨日连续荷电状态";
+    const subParts = [
+      `<span>节点：<strong>${esc(m.node)}</strong></span>`,
+      `<span>${esc(capTxt)}</span>`,
+      `<span>放电深度 ${(p.dod * 100).toFixed(0)}% · 往返效率 ${(p.rte * 100).toFixed(1)}% · ${horizonTxt} · 年化按 ${p.annual_days} 天</span>`,
+      `<span>口径：${esc(p.fee_mode_label)}</span>`,
+    ];
+    if (m.da_upsampled || m.rt_upsampled) {
+      subParts.push(`<span class="upsample-pill">注：原始电价含小时级数据，已展开为 96 点</span>`);
+    }
+    document.getElementById("hdrSub").innerHTML = subParts.join("");
+
+    const bar = document.getElementById("scenBar");
+    bar.innerHTML = "";
+    SCEN_LIST.forEach((s) => {
+      const tr = D.scenarios_trace[s.key];
+      const avail = Boolean(tr && tr.available);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "scen-btn" + (activeScen === s.key ? " active" : "");
+      btn.textContent = s.label;
+      btn.disabled = !avail;
+      if (!avail) btn.title = (tr && tr.reason) || "该情景当前不可用";
+      btn.onclick = () => {
+        activeScen = s.key;
+        renderAll();
+      };
+      bar.appendChild(btn);
+    });
+
+    const curScenMeta = SCEN_LIST.find((s) => s.key === activeScen) || SCEN_LIST[0];
+    const expEl = document.getElementById("scenExplainer");
+    expEl.className = "scen-explainer " + curScenMeta.tone;
+    document.getElementById("explainerTxt").textContent = curScenMeta.explainer;
+    document.getElementById("glossaryToggleBtn").textContent = glossaryOpen ? "口径与术语说明 ▴" : "口径与术语说明 ▾";
+    document.getElementById("glossaryDrawer").className = "glossary-drawer" + (glossaryOpen ? " open" : "");
+
+    const solverStr = String(ab.solver || "");
+    const allClean = (
+      ab.simul_viol_pts === 0 &&
+      ab.soc_viol_pts === 0 &&
+      ab.cycle_viol_days === 0 &&
+      !ab.cycle_cap_unenforced &&
+      ab.chatter_reversals === 0 &&
+      ab.milp_days === 0 &&
+      Boolean(p.no_negative_discharge) &&
+      solverStr.startsWith("scipy")
+    );
+
+    const bRow = document.getElementById("badgesRow");
+    bRow.innerHTML = "";
+    const mkAuditToggle = (cls, txt) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "auditToggleBtn";
+      btn.className = `badge badge-btn ${cls}`;
+      btn.textContent = `${txt} ${auditDrawerOpen ? "▴" : "▾"}`;
+      btn.onclick = () => {
+        auditDrawerOpen = !auditDrawerOpen;
+        renderHeader();
+      };
+      return btn;
+    };
+
+    if (allClean) {
+      bRow.appendChild(mkAuditToggle("badge-ok", "物理与约束自检通过"));
+    } else {
+      const issues = [];
+      if (ab.simul_viol_pts > 0) issues.push({ cls: "badge-err", txt: `同时充放违约 ${ab.simul_viol_pts}/${ab.total_pts} 点` });
+      if (ab.soc_viol_pts > 0) issues.push({ cls: "badge-err", txt: `荷电状态越界 ${ab.soc_viol_pts}/${ab.total_pts} 点` });
+      if (ab.cycle_viol_days > 0 || ab.cycle_cap_unenforced) issues.push({ cls: "badge-err", txt: `日循环超限 ${ab.cycle_viol_days}/${ab.valid_days} 天` });
+      if (ab.chatter_reversals > 0) issues.push({ cls: "badge-err", txt: `充放频繁反转 ${ab.chatter_reversals} 次` });
+      if (ab.milp_days > 0) issues.push({ cls: "badge-warn", txt: `混合整数防同时充放纠偏 ${ab.milp_days} 天` });
+      if (!p.no_negative_discharge) issues.push({ cls: "badge-warn", txt: "已允许负电价放电" });
+      if (!solverStr.startsWith("scipy")) issues.push({ cls: "badge-warn", txt: `求解器回退：${solverLabelCn(solverStr)}` });
+      issues.forEach((it, idx) => {
+        if (idx === 0) bRow.appendChild(mkAuditToggle(it.cls, it.txt));
+        else {
+          const sp = document.createElement("span");
+          sp.className = `badge ${it.cls}`;
+          sp.textContent = it.txt;
+          bRow.appendChild(sp);
+        }
+      });
+    }
+
+    if (D.c1_limits && D.c1_limits.present && (D.c1_limits.charge_binding || D.c1_limits.discharge_binding)) {
+      const c1Enf = Boolean(D.c1_limits.enforced_in_lp);
+      const sp = document.createElement("span");
+      sp.className = `badge ${c1Enf ? "badge-warn" : "badge-info"}`;
+      sp.textContent = c1Enf
+        ? `C1 限值已按 ${(D.c1_limits.enforce_months || []).join(",")} 月 ${D.c1_limits.enforce_hours || ""} 时硬截断优化模型`
+        : "C1 限值参考线（未在模型硬截断 · 仅看板对比）";
+      bRow.appendChild(sp);
+    }
+
+    const drawer = document.getElementById("auditDrawer");
+    drawer.className = "audit-drawer" + (auditDrawerOpen ? " open" : "");
+    drawer.innerHTML = [
+      `<div class="audit-item"><span>同时充放违约</span><strong>${ab.simul_viol_pts} / ${ab.total_pts} 点</strong></div>`,
+      `<div class="audit-item"><span>荷电状态越界</span><strong>${ab.soc_viol_pts} / ${ab.total_pts} 点</strong></div>`,
+      `<div class="audit-item"><span>日循环超限</span><strong>${ab.cycle_viol_days} / ${ab.valid_days} 天</strong></div>`,
+      `<div class="audit-item"><span>求解引擎与防反转</span><strong>${esc(solverLabelCn(solverStr))} · 纠偏 ${ab.milp_days} 天 · 反转 ${ab.chatter_reversals} 次</strong></div>`,
+    ].join("");
+  }
+
+  function renderKpis() {
+    const m = D.meta, p = D.params;
+    const tr = D.scenarios_trace[activeScen];
+    const k = (tr && tr.available) ? tr.kpis : null;
+
+    const daSpreads = [], rtSpreads = [];
+    let invDays = 0, negDays = 0, zeroDays = 0, validCnt = 0;
+    for (let i = 0; i < D.days_prices.length; i++) {
+      const dp = D.days_prices[i];
+      if (dp.has_neg) negDays++;
+      if (dp.has_zero) zeroDays++;
+      if (dp.inc) continue;
+      validCnt++;
+      if (dp.spread_da != null) daSpreads.push(dp.spread_da);
+      if (dp.spread_rt != null) rtSpreads.push(dp.spread_rt);
+      const dt = resolveDayTrace(activeScen, i);
+      if (dt && dt.inv) invDays++;
+    }
+    const avg = (arr) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+    const daAvg = avg(daSpreads), rtAvg = avg(rtSpreads);
+    const useRt = activeScen === "rt_upper_bound" || !m.has_da;
+    const mainSpread = useRt ? (rtAvg != null ? rtAvg : daAvg) : (daAvg != null ? daAvg : rtAvg);
+    const invPct = validCnt > 0 ? ((invDays / validCnt) * 100).toFixed(1) : "0.0";
+    const annSub = k
+      ? `按 ${p.annual_days} 天折算 · 样本实测 ${k.sample_rev_wan.toFixed(2)} 万元${activeScen === "rt_upper_bound" ? " · 理想后视上限" : ""}`
+      : "当前情景不可用";
+
+    const cards = [
+      {
+        l: "年化净收益（万元）",
+        v: k ? `${k.annual_rev_wan.toFixed(2)} 万元` : "N/A",
+        s: annSub,
+      },
+      {
+        l: "样本日均峰谷价差（元/MWh）",
+        v: mainSpread != null ? `${mainSpread.toFixed(1)} 元/MWh` : "-",
+        s: `日前均差 ${daAvg != null ? daAvg.toFixed(1) : "-"} · 实时均差 ${rtAvg != null ? rtAvg.toFixed(1) : "-"} 元/MWh`,
+      },
+      {
+        l: "倒挂日与负/零电价风险",
+        v: `倒挂 ${invDays} 天（${invPct}%）`,
+        s: `负电价 ${negDays} 天 · 零电价 ${zeroDays} 天`,
+      },
+      {
+        l: "累计充放电量与实测效率",
+        v: k ? `充 ${k.chg_mwh_total.toFixed(1)} / 放 ${k.dis_mwh_total.toFixed(1)} MWh` : "N/A",
+        s: k ? `实测往返效率 ${k.realized_rte_pct.toFixed(2)}%` : "-",
+      },
+      {
+        l: "日均等效循环与期末余能",
+        v: k ? `${k.avg_daily_cycles.toFixed(2)} 次/日` : "N/A",
+        s: k ? `上限 ${p.max_daily_cycles} 次/日 · 期末余能 ${k.residual_energy_mwh.toFixed(2)} MWh` : "-",
+      },
+      {
+        l: "数据样本完整性",
+        v: `${m.valid_complete_days} / ${m.calendar_days} 天有效`,
+        s: `${m.date_start} 至 ${m.date_end}（缺失 ${m.incomplete_days_count} 天）`,
+      },
+    ];
+    document.getElementById("kpiGrid").innerHTML = cards.map((c) =>
+      `<div class="kpi-card"><div class="kpi-label">${esc(c.l)}</div><div class="kpi-val">${esc(c.v)}</div><div class="kpi-sub">${esc(c.s)}</div></div>`
+    ).join("");
+  }
+
+  function matchFilter(fKey, dp, dt) {
+    if (fKey === "all") return true;
+    if (fKey === "inv") return Boolean(dt && dt.inv);
+    if (fKey === "neg_zero") return Boolean(dp.has_neg || dp.has_zero);
+    if (fKey === "high_spread") return Boolean(dp.high_spread);
+    if (fKey === "carry") return Boolean(!dp.inc && dt && dt.soc96 > 0.01);
+    if (fKey === "inc") return Boolean(dp.inc);
+    return true;
+  }
+
+  function getFilteredIndices() {
+    const q = searchText.trim().toLowerCase();
+    const out = [];
+    for (let i = 0; i < D.days_prices.length; i++) {
+      const dp = D.days_prices[i];
+      const dt = resolveDayTrace(activeScen, i);
+      if (q && !dp.d.toLowerCase().includes(q)) continue;
+      if (!matchFilter(activeFilter, dp, dt)) continue;
+      out.push(i);
+    }
+    if (activeSort === "rev") {
+      out.sort((a, b) => {
+        const da = D.days_prices[a], db = D.days_prices[b];
+        if (da.inc !== db.inc) return da.inc ? 1 : -1;
+        const ta = resolveDayTrace(activeScen, a), tb = resolveDayTrace(activeScen, b);
+        return ((tb ? tb.rev : -1e12) - (ta ? ta.rev : -1e12)) || (a - b);
+      });
+    } else if (activeSort === "spread") {
+      out.sort((a, b) => {
+        const da = D.days_prices[a], db = D.days_prices[b];
+        if (da.inc !== db.inc) return da.inc ? 1 : -1;
+        return (getDaySpread(db) - getDaySpread(da)) || (a - b);
+      });
+    }
+    return out;
+  }
+
+  function renderSidebar() {
+    const filterDefs = [
+      { key: "all", label: "全部" },
+      { key: "inv", label: "倒挂日" },
+      { key: "neg_zero", label: "负/零电价" },
+      { key: "high_spread", label: "高价差 Top10%" },
+      { key: "carry", label: "跨日结转" },
+    ];
+    if (D.meta.incomplete_days_count > 0) {
+      filterDefs.push({ key: "inc", label: "缺失日" });
+    } else if (activeFilter === "inc") {
+      activeFilter = "all";
+    }
+
+    const counts = {};
+    filterDefs.forEach((f) => { counts[f.key] = 0; });
+    for (let i = 0; i < D.days_prices.length; i++) {
+      const dp = D.days_prices[i], dt = resolveDayTrace(activeScen, i);
+      filterDefs.forEach((f) => {
+        if (matchFilter(f.key, dp, dt)) counts[f.key]++;
+      });
+    }
+
+    const fGrid = document.getElementById("filterGrid");
+    fGrid.innerHTML = "";
+    filterDefs.forEach((f) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "f-btn" + (activeFilter === f.key ? " active" : "");
+      btn.textContent = `${f.label} (${counts[f.key]})`;
+      btn.onclick = () => { activeFilter = f.key; renderSidebarAndCharts(); };
+      fGrid.appendChild(btn);
+    });
+
+    document.getElementById("searchClearBtn").className = "search-clear" + (searchText ? " show" : "");
+    document.querySelectorAll("#sortRow .sort-btn").forEach((b) => {
+      b.className = "sort-btn" + (b.dataset.sort === activeSort ? " active" : "");
+    });
+
+    const indices = getFilteredIndices();
+    if (!indices.includes(selectedDayIdx) && indices.length > 0) selectedDayIdx = indices[0];
+    document.getElementById("listCount").textContent = `${indices.length} / ${D.days_prices.length} 天`;
+    const listEl = document.getElementById("dayList");
+    listEl.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    indices.forEach((idx) => {
+      const dp = D.days_prices[idx];
+      const dt = resolveDayTrace(activeScen, idx);
+      const item = document.createElement("div");
+      item.className = "day-item" + (idx === selectedDayIdx ? " active" : "");
+      item.dataset.idx = String(idx);
+      const tags = [];
+      if (dp.inc) tags.push('<span class="tag tag-inc">缺失</span>');
+      if (dt && dt.inv) tags.push('<span class="tag tag-inv">倒挂</span>');
+      if (dp.has_neg) tags.push('<span class="tag tag-neg">负价</span>');
+      else if (dp.has_zero) tags.push('<span class="tag tag-zero">零价</span>');
+      if (!dp.inc && dt && dt.soc96 > 0.01) tags.push('<span class="tag tag-carry">结转</span>');
+      const revTxt = dp.inc ? "缺失日" : (dt ? `${dt.rev.toFixed(0)} 元` : "-");
+      item.innerHTML = `<div class="day-row-top"><span>${esc(dp.d)}</span><span>${esc(revTxt)}</span></div>` +
+        (tags.length ? `<div class="day-tags">${tags.join("")}</div>` : "");
+      item.onclick = () => { selectedDayIdx = idx; renderSidebarAndCharts(); };
+      frag.appendChild(item);
+    });
+    listEl.appendChild(frag);
+    const actEl = listEl.querySelector(".day-item.active");
+    if (actEl) actEl.scrollIntoView({ block: "nearest" });
+    return indices;
+  }
+
+  function renderPriceLegend() {
+    const bar = document.getElementById("priceLegendBar");
+    bar.innerHTML = "";
+    const left = document.createElement("div");
+    left.className = "chart-subtitle";
+    left.textContent = "96 点现货出清电价波形（元/MWh）";
+    bar.appendChild(left);
+
+    const right = document.createElement("div");
+    right.className = "legend-group";
+    const mkLineToggle = (key, label, lineStyle) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "leg-btn" + (vis[key] ? "" : " off");
+      btn.innerHTML = `<span class="swatch-line" style="${lineStyle}"></span><span>${esc(label)}</span>`;
+      btn.onclick = () => { vis[key] = !vis[key]; renderPriceLegend(); renderCharts(); };
+      return btn;
+    };
+    if (D.meta.has_da) {
+      right.appendChild(mkLineToggle("daLine", "日前电价（蓝实线）", "border-top-color:#1d4ed8;border-top-style:solid;"));
+    } else {
+      const badge = document.createElement("span");
+      badge.className = "leg-static";
+      badge.style.cssText = "background:#faf5ff;border-color:#d8b4fe;color:#7e22ce;font-weight:600;";
+      badge.textContent = "仅实时电价样本";
+      right.appendChild(badge);
+    }
+    if (D.meta.has_rt) {
+      right.appendChild(mkLineToggle("rtLine", "实时电价（紫虚线）", "border-top-color:#9333ea;border-top-style:dashed;"));
+    }
+    const beItem = document.createElement("span");
+    beItem.className = "leg-static";
+    beItem.innerHTML = '<span class="swatch-line" style="border-top-color:#d97706;border-top-style:dashed;"></span><span>保本线（橙虚线）</span>';
+    right.appendChild(beItem);
+    bar.appendChild(right);
+  }
+
+  function renderLegend() {
+    const bar = document.getElementById("legendBar");
+    const c1Avail = Boolean(D.c1_limits && D.c1_limits.present && (D.c1_limits.charge_binding || D.c1_limits.discharge_binding));
+    const mkBtn = (key, label, swatchStyle) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "leg-btn" + (vis[key] ? "" : " off");
+      btn.innerHTML = `<span class="swatch" style="${swatchStyle}"></span><span>${esc(label)}</span>`;
+      btn.onclick = () => { vis[key] = !vis[key]; renderLegend(); renderCharts(); };
+      return btn;
+    };
+    bar.innerHTML = "";
+    const gL = document.createElement("div");
+    gL.className = "legend-group";
+    gL.appendChild(mkBtn("powerBars", "充放电功率柱形（蓝充 / 橙放）", "background:linear-gradient(90deg,#3b82f6 50%,#f97316 50%)"));
+    gL.appendChild(mkBtn("socLine", "电池余量折线 (SOC)", "background:#0f766e;height:3px"));
+    gL.appendChild(mkBtn("endpoints", "期初 / 期末结转标注", "background:#fff;border:2px solid #0f766e;border-radius:50%"));
+    if (c1Avail) {
+      const c1Lbl = D.c1_limits.enforced_in_lp ? "C1 限值虚线（已硬截断）" : "C1 限值虚线（仅参考）";
+      gL.appendChild(mkBtn("c1", c1Lbl, "background:#7c3aed"));
+    }
+    bar.appendChild(gL);
+    const note = document.createElement("span");
+    note.style.cssText = "font-size:11px;color:#64748b;";
+    note.textContent = "左轴：充放功率（+充 / -放） · 右轴：电池余量 SOC";
+    bar.appendChild(note);
+  }
+
+  function renderCharts() {
+    const indices = getFilteredIndices();
+    const pos = indices.indexOf(selectedDayIdx);
+    document.getElementById("prevDayBtn").disabled = pos <= 0;
+    document.getElementById("nextDayBtn").disabled = pos < 0 || pos >= indices.length - 1;
+
+    const dp = D.days_prices[selectedDayIdx];
+    const dt = resolveDayTrace(activeScen, selectedDayIdx);
+    const svg1 = document.getElementById("svgPrice");
+    const svg2 = document.getElementById("svgDispatch");
+    svg1.innerHTML = "";
+    svg2.innerHTML = "";
+    if (!dp || !dt) return;
+
+    const pMax = D.params.power_mw, eMax = D.params.usable_energy_mwh;
+    const da = dp.da, rt = dp.rt;
+    const hasDa = D.meta.has_da && Array.isArray(da);
+    const hasRt = D.meta.has_rt && Array.isArray(rt);
+    const isRtExec = activeScen === "rt_upper_bound" || !hasDa;
+    const execArr = isRtExec ? (hasRt ? rt : da) : (hasDa ? da : rt);
+    const execName = isRtExec ? "实时" : "日前";
+
+    let peakIdx = -1, valleyIdx = -1, peakVal = -Infinity, valleyVal = Infinity;
+    if (Array.isArray(execArr)) {
+      for (let t = 0; t < 96; t++) {
+        const v = execArr[t];
+        if (v == null) continue;
+        if (v > peakVal) { peakVal = v; peakIdx = t; }
+        if (v < valleyVal) { valleyVal = v; valleyIdx = t; }
+      }
+    }
+
+    const dayBadges = [];
+    if (dp.inc) dayBadges.push('<span class="tag tag-inc">缺失日</span>');
+    if (dt.inv) dayBadges.push('<span class="tag tag-inv">倒挂日</span>');
+    if (dt.chatter > 0) dayBadges.push(`<span class="tag tag-neg">反转 ${dt.chatter} 次</span>`);
+    const spreadTxt = (peakIdx >= 0 && valleyIdx >= 0)
+      ? ` · ${execName}极差 ${(peakVal - valleyVal).toFixed(1)} 元/MWh（谷 ${valleyVal.toFixed(1)} → 峰 ${peakVal.toFixed(1)}）`
+      : "";
+    document.getElementById("dayTitle").innerHTML =
+      `<span>${esc(dp.d)}</span>` + dayBadges.join("") +
+      `<span style="font-size:12px;color:#475569;font-weight:500;">净收益 ${dt.rev.toFixed(2)} 元 · 充 ${dt.chg_mwh.toFixed(1)} / 放 ${dt.dis_mwh.toFixed(1)} MWh · 循环 ${dt.cyc.toFixed(2)} 次${esc(spreadTxt)}</span>`;
+
+    const c1b = document.getElementById("c1Banner");
+    if (D.c1_limits && D.c1_limits.present && (D.c1_limits.charge_binding || D.c1_limits.discharge_binding)) {
+      c1b.style.display = "block";
+      c1b.textContent = D.c1_limits.note;
+    } else {
+      c1b.style.display = "none";
+    }
+
+    // --- Chart 1: Price SVG (H1 = 360, PH1 = 308) ---
+    const vals = [0];
+    if (dt.be_price != null) vals.push(dt.be_price);
+    for (let t = 0; t < 96; t++) {
+      if (hasDa && vis.daLine && da[t] != null) vals.push(da[t]);
+      if (hasRt && vis.rtLine && rt[t] != null) vals.push(rt[t]);
+    }
+    if (vals.length === 1) {
+      for (let t = 0; t < 96; t++) {
+        if (hasDa && da[t] != null) vals.push(da[t]);
+        if (hasRt && rt[t] != null) vals.push(rt[t]);
+      }
+    }
+    let yMin = Math.min(...vals), yMax = Math.max(...vals);
+    const rawSpan = yMax - yMin;
+    const padSpan = rawSpan < 10 ? 20 : rawSpan * 0.11;
+    yMin -= padSpan; yMax += padSpan;
+    const py1 = (v) => P1_T + PH1 * (1 - (v - yMin) / (yMax - yMin));
+
+    // Negative / Zero price bands
+    for (let t = 0; t < 96; t++) {
+      const dv = (hasDa && vis.daLine) ? da[t] : null;
+      const rv = (hasRt && vis.rtLine) ? rt[t] : null;
+      const avail = [dv, rv].filter((x) => x != null);
+      if (!avail.length) continue;
+      let fill = null;
+      if (avail.some((x) => x < 0)) fill = "#fee2e2";
+      else if (avail.some((x) => x === 0)) fill = "#dcfce7";
+      if (fill) {
+        svg1.appendChild(el("rect", { x: xEdge(t).toFixed(2), y: P1_T, width: COL_W.toFixed(2), height: PH1, fill, opacity: "0.62" }));
+      }
+    }
+
+    // 6 adaptive horizontal grid lines
+    for (let i = 0; i <= 5; i++) {
+      const frac = i / 5;
+      const v = yMin + (yMax - yMin) * (1 - frac);
+      const y = P1_T + PH1 * frac;
+      svg1.appendChild(el("line", { x1: PAD_L, x2: W - PAD_R, y1: y.toFixed(1), y2: y.toFixed(1), stroke: "#e2e8f0", "stroke-width": 1 }));
+      svg1.appendChild(el("text", { x: PAD_L - 8, y: (y + 4).toFixed(1), "text-anchor": "end", fill: "#475569", "font-size": 11 }, v.toFixed(0)));
+    }
+    for (let h = 0; h <= 24; h += 2) {
+      const x = xEdge(h * 4);
+      svg1.appendChild(el("line", { x1: x.toFixed(1), x2: x.toFixed(1), y1: P1_T, y2: H1 - P1_B, stroke: "#f1f5f9", "stroke-width": 1 }));
+      svg1.appendChild(el("line", { x1: x.toFixed(1), x2: x.toFixed(1), y1: H1 - P1_B, y2: H1 - P1_B + 4, stroke: "#94a3b8", "stroke-width": 1 }));
+      svg1.appendChild(el("text", { x: x.toFixed(1), y: H1 - 8, "text-anchor": "middle", fill: "#64748b", "font-size": 10.5 }, `${String(h).padStart(2, "0")}:00`));
+    }
+    svg1.appendChild(el("line", { x1: PAD_L, x2: W - PAD_R, y1: (H1 - P1_B), y2: (H1 - P1_B), stroke: "#cbd5e1", "stroke-width": 1 }));
+    svg1.appendChild(el("text", { x: PAD_L, y: P1_T - 9, "text-anchor": "start", fill: "#334155", "font-size": 11, "font-weight": 600 }, "电价（元/MWh）"));
+
+    // Zero price reference line
+    const y0_p = py1(0);
+    if (y0_p >= P1_T && y0_p <= H1 - P1_B) {
+      svg1.appendChild(el("line", { x1: PAD_L, x2: W - PAD_R, y1: y0_p.toFixed(1), y2: y0_p.toFixed(1), stroke: "#94a3b8", "stroke-width": 1.25 }));
+    }
+
+    // Break-even price line
+    if (dt.be_price != null) {
+      const yBe = py1(dt.be_price);
+      svg1.appendChild(el("line", { x1: PAD_L, x2: W - PAD_R, y1: yBe.toFixed(1), y2: yBe.toFixed(1), stroke: "#d97706", "stroke-width": 1.5, "stroke-dasharray": "5 3" }));
+      const lblY = Math.max(P1_T + 12, Math.min(H1 - P1_B - 4, yBe + 4));
+      svg1.appendChild(el("text", { x: W - PAD_R + 6, y: lblY.toFixed(1), fill: "#b45309", "font-size": 11, "font-weight": 700 }, `保本线 ${dt.be_price.toFixed(1)}`));
+    }
+
+    // DA/RT diff band
+    if (hasDa && hasRt && vis.daLine && vis.rtLine) {
+      let runPtsTop = [], runPtsBot = [];
+      const flushBand = () => {
+        if (runPtsTop.length >= 2) {
+          const pts = runPtsTop.concat(runPtsBot.reverse()).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+          svg1.appendChild(el("polygon", { points: pts, fill: "#cbd5e1", opacity: "0.35" }));
+        }
+        runPtsTop = []; runPtsBot = [];
+      };
+      for (let t = 0; t < 96; t++) {
+        if (da[t] != null && rt[t] != null) {
+          const x = xOf(t);
+          runPtsTop.push([x, py1(da[t])]);
+          runPtsBot.push([x, py1(rt[t])]);
+        } else {
+          flushBand();
+        }
+      }
+      flushBand();
+    }
+
+    const drawSeries = (arr, attrs) => {
+      let seg = [];
+      const flush = () => {
+        if (seg.length >= 2) svg1.appendChild(el("polyline", { ...attrs, fill: "none", points: seg.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ") }));
+        else if (seg.length === 1) svg1.appendChild(el("circle", { cx: seg[0][0].toFixed(1), cy: seg[0][1].toFixed(1), r: 2.2, fill: attrs.stroke }));
+        seg = [];
+      };
+      for (let t = 0; t < 96; t++) {
+        if (arr[t] != null) seg.push([xOf(t), py1(arr[t])]);
+        else flush();
+      }
+      flush();
+    };
+    if (hasDa && vis.daLine) drawSeries(da, { stroke: "#1d4ed8", "stroke-width": 2.2, "stroke-linejoin": "round" });
+    if (hasRt && vis.rtLine) drawSeries(rt, { stroke: "#9333ea", "stroke-width": 1.7, "stroke-dasharray": "4 3", "stroke-linejoin": "round" });
+
+    // Peak & Valley annotations on active execution price series
+    const execVisible = isRtExec ? (hasRt && vis.rtLine) : (hasDa && vis.daLine);
+    if (execVisible && peakIdx >= 0 && valleyIdx >= 0 && !dp.inc) {
+      const drawExt = (idx, val, prefix, color, bg, preferAbove) => {
+        const cx = xOf(idx), cy = py1(val);
+        svg1.appendChild(el("circle", { cx: cx.toFixed(1), cy: cy.toFixed(1), r: 4, fill: color, stroke: "#ffffff", "stroke-width": 1.6 }));
+        const label = `${prefix} ${val.toFixed(1)}`;
+        const w = Math.max(58, label.length * 7.2 + 12);
+        const rx = Math.max(PAD_L + 4, Math.min(W - PAD_R - w - 4, cx - w / 2));
+        let ty = preferAbove ? (cy - 24) : (cy + 8);
+        if (ty < P1_T + 2) ty = cy + 8;
+        if (ty + 18 > H1 - P1_B - 2) ty = cy - 24;
+        svg1.appendChild(el("rect", { x: rx.toFixed(1), y: ty.toFixed(1), width: w.toFixed(1), height: 18, rx: 9, fill: bg, stroke: color, "stroke-width": 1 }));
+        svg1.appendChild(el("text", { x: (rx + w / 2).toFixed(1), y: (ty + 12.5).toFixed(1), "text-anchor": "middle", fill: color, "font-size": 10.5, "font-weight": 700 }, label));
+      };
+      drawExt(peakIdx, peakVal, "峰", "#b91c1c", "rgba(254,242,242,0.95)", true);
+      if (valleyIdx !== peakIdx) {
+        drawExt(valleyIdx, valleyVal, "谷", "#15803d", "rgba(240,253,244,0.95)", false);
+      }
+    }
+
+    const cross1 = el("line", { x1: 0, x2: 0, y1: P1_T, y2: H1 - P1_B, stroke: "#334155", "stroke-width": 1, "stroke-dasharray": "3 2", visibility: "hidden" });
+    const dotDa = el("circle", { r: 4.2, fill: "#1d4ed8", stroke: "#fff", "stroke-width": 1.5, visibility: "hidden" });
+    const dotRt = el("circle", { r: 4.2, fill: "#9333ea", stroke: "#fff", "stroke-width": 1.5, visibility: "hidden" });
+    svg1.appendChild(cross1); svg1.appendChild(dotDa); svg1.appendChild(dotRt);
+
+    // --- Chart 2: Bidirectional Power Bars + White-Halo SOC Line (H2 = 250, PH2 = 200) ---
+    const py2 = (p) => P2_T + PH2 * (0.5 - (p / pMax) / 2.24);
+    const sy2 = (s) => P2_T + PH2 * (0.5 - (s / eMax - 0.5) / 1.12);
+    const yZero = py2(0);
+
+    // Layer 1: Grid + Dual Axes + C1 Limits
+    const gGrid = el("g", { id: "layerGrid" });
+    const levels = [
+      { p: pMax, s: eMax, pct: 100, col: "#1d4ed8" },
+      { p: 0.5 * pMax, s: 0.75 * eMax, pct: 75, col: "#1d4ed8" },
+      { p: 0, s: 0.5 * eMax, pct: 50, col: "#334155" },
+      { p: -0.5 * pMax, s: 0.25 * eMax, pct: 25, col: "#ea580c" },
+      { p: -pMax, s: 0, pct: 0, col: "#ea580c" },
+    ];
+    levels.forEach((lv) => {
+      const y = py2(lv.p);
+      const isZero = lv.p === 0;
+      gGrid.appendChild(el("line", {
+        x1: PAD_L, x2: W - PAD_R, y1: y.toFixed(1), y2: y.toFixed(1),
+        stroke: isZero ? "#64748b" : "#e2e8f0", "stroke-width": isZero ? 1.3 : 1,
+      }));
+      const fmtTick = (v) => Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v).toFixed(0) : v.toFixed(1);
+      const pTxt = (lv.p > 0 ? "+" : "") + fmtTick(lv.p);
+      gGrid.appendChild(el("text", { x: PAD_L - 8, y: (y + 4).toFixed(1), "text-anchor": "end", fill: lv.col, "font-size": 10.5, "font-weight": isZero ? 700 : 500 }, pTxt));
+      const sTxt = `${fmtTick(lv.s)} (${lv.pct}%)`;
+      gGrid.appendChild(el("text", { x: W - PAD_R + 8, y: (y + 4).toFixed(1), "text-anchor": "start", fill: "#0f766e", "font-size": 10.5, "font-weight": isZero ? 700 : 500 }, sTxt));
+    });
+    gGrid.appendChild(el("text", { x: PAD_L, y: P2_T - 8, "text-anchor": "start", fill: "#1e293b", "font-size": 11, "font-weight": 700 }, "充放功率 (MW)"));
+    gGrid.appendChild(el("text", { x: W - 4, y: P2_T - 8, "text-anchor": "end", fill: "#0f766e", "font-size": 11, "font-weight": 700 }, "电池余量 SOC MWh (%)"));
+
+    for (let h = 0; h <= 24; h += 2) {
+      const x = xEdge(h * 4);
+      gGrid.appendChild(el("line", { x1: x.toFixed(1), x2: x.toFixed(1), y1: P2_T, y2: H2 - P2_B, stroke: "#f1f5f9", "stroke-width": 1 }));
+      gGrid.appendChild(el("text", { x: x.toFixed(1), y: H2 - 8, "text-anchor": "middle", fill: "#64748b", "font-size": 10.5 }, `${String(h).padStart(2, "0")}:00`));
+    }
+
+    const gC1 = el("g", { id: "layerC1", visibility: vis.c1 ? "visible" : "hidden" });
+    if (D.c1_limits && D.c1_limits.present) {
+      if (D.c1_limits.charge_binding && D.c1_limits.charge_limit_mw != null) {
+        const yLim = py2(D.c1_limits.charge_limit_mw);
+        gC1.appendChild(el("line", { x1: PAD_L, x2: W - PAD_R, y1: yLim.toFixed(1), y2: yLim.toFixed(1), stroke: "#7c3aed", "stroke-width": 1.6, "stroke-dasharray": "5 3" }));
+        gC1.appendChild(el("text", { x: W - PAD_R - 6, y: (yLim - 4).toFixed(1), "text-anchor": "end", fill: "#6d28d9", "font-size": 10.5, "font-weight": 700 }, `C1 限充 ${D.c1_limits.charge_limit_mw} MW`));
+      }
+      if (D.c1_limits.discharge_binding && D.c1_limits.discharge_limit_mw != null) {
+        const yLim = py2(-D.c1_limits.discharge_limit_mw);
+        gC1.appendChild(el("line", { x1: PAD_L, x2: W - PAD_R, y1: yLim.toFixed(1), y2: yLim.toFixed(1), stroke: "#7c3aed", "stroke-width": 1.6, "stroke-dasharray": "5 3" }));
+        gC1.appendChild(el("text", { x: W - PAD_R - 6, y: (yLim + 12).toFixed(1), "text-anchor": "end", fill: "#6d28d9", "font-size": 10.5, "font-weight": 700 }, `C1 限放 ${D.c1_limits.discharge_limit_mw} MW`));
+      }
+    }
+    gGrid.appendChild(gC1);
+    svg2.appendChild(gGrid);
+
+    // Layer 2: Stress A soft red passive band (<g id="layerStressBand">)
+    const gStress = el("g", { id: "layerStressBand" });
+    const isStressInv = activeScen === "stress_a_passive_inverted" && dt.inv && !dp.inc;
+    if (isStressInv) {
+      let activeCount = 0;
+      for (let t = 0; t < 96; t++) {
+        if ((dt.pc[t] || 0) > 0.001 || (dt.pd[t] || 0) > 0.001) {
+          activeCount++;
+          gStress.appendChild(el("rect", {
+            x: xEdge(t).toFixed(2), y: P2_T, width: COL_W.toFixed(2), height: PH2,
+            fill: "#fee2e2", opacity: 0.45,
+          }));
+        }
+      }
+      if (activeCount > 0) {
+        const tagW = 118, tx = PAD_L + PW / 2 - tagW / 2;
+        gStress.appendChild(el("rect", { x: tx.toFixed(1), y: P2_T + 3, width: tagW, height: 18, rx: 9, fill: "rgba(254,242,242,0.94)", stroke: "#fca5a5", "stroke-width": 1 }));
+        gStress.appendChild(el("text", { x: (tx + tagW / 2).toFixed(1), y: P2_T + 15.5, "text-anchor": "middle", fill: "#b91c1c", "font-size": 10.5, "font-weight": 700 }, "倒挂日被动执行时段"));
+      }
+    }
+    svg2.appendChild(gStress);
+
+    // Layer 3: Bidirectional Semi-Transparent Power Bars (<g id="layerPowerBars">)
+    const gPowerBars = el("g", { id: "layerPowerBars", visibility: vis.powerBars ? "visible" : "hidden" });
+    const powerBarRefs = new Array(96).fill(null);
+    const netP = new Array(96).fill(0);
+    if (!dp.inc) {
+      const bw = Math.max(2, COL_W - 1.6);
+      for (let t = 0; t < 96; t++) {
+        const np = (dt.pc[t] || 0) - (dt.pd[t] || 0);
+        netP[t] = np;
+        if (Math.abs(np) <= 0.001) continue;
+        const isChg = np > 0;
+        const yVal = py2(np);
+        const yRect = isChg ? yVal : yZero;
+        const hRect = Math.max(0.8, Math.abs(yVal - yZero));
+        const r = el("rect", {
+          x: (xEdge(t) + 0.8).toFixed(2),
+          y: yRect.toFixed(2),
+          width: bw.toFixed(2),
+          height: hRect.toFixed(2),
+          fill: isChg ? "#3b82f6" : "#f97316",
+          "fill-opacity": 0.28,
+          stroke: isChg ? "#2563eb" : "#ea580c",
+          "stroke-opacity": 0.50,
+          "stroke-width": 0.7,
+        });
+        gPowerBars.appendChild(r);
+        powerBarRefs[t] = r;
+      }
+    }
+    svg2.appendChild(gPowerBars);
+
+    // Layer 4: Foreground SOC Line with White Halo (<g id="layerSocLine">)
+    const gSocLine = el("g", { id: "layerSocLine", visibility: vis.socLine ? "visible" : "hidden" });
+    if (dp.inc) {
+      const yF = sy2(dt.soc0);
+      gSocLine.appendChild(el("line", { x1: PAD_L, x2: W - PAD_R, y1: yF.toFixed(1), y2: yF.toFixed(1), stroke: "#64748b", "stroke-width": 1.8, "stroke-dasharray": "6 4" }));
+      const cx = PAD_L + PW / 2, pillW = 228, pillY = Math.max(P2_T + 14, Math.min(H2 - P2_B - 14, yF - 12));
+      gSocLine.appendChild(el("rect", { x: cx - pillW / 2, y: pillY - 11, width: pillW, height: 22, rx: 11, fill: "#ffffff", stroke: "#64748b", "stroke-width": 1.1 }));
+      gSocLine.appendChild(el("text", { x: cx, y: pillY + 4, "text-anchor": "middle", fill: "#475569", "font-size": 11, "font-weight": 600 }, `缺失日 · 余量冻结于 ${dt.soc0.toFixed(1)} MWh`));
+    } else {
+      const pts = [`${PAD_L.toFixed(1)},${sy2(dt.soc0).toFixed(1)}`];
+      for (let t = 0; t < 96; t++) {
+        pts.push(`${xOf(t).toFixed(1)},${sy2(dt.soc[t]).toFixed(1)}`);
+      }
+      pts.push(`${(W - PAD_R).toFixed(1)},${sy2(dt.soc96).toFixed(1)}`);
+      const ptsStr = pts.join(" ");
+      gSocLine.appendChild(el("polyline", {
+        points: ptsStr, fill: "none", stroke: "#ffffff", "stroke-width": 5.0,
+        "stroke-linejoin": "round", "stroke-linecap": "round",
+      }));
+      gSocLine.appendChild(el("polyline", {
+        points: ptsStr, fill: "none", stroke: "#0f766e", "stroke-width": 2.5,
+        "stroke-linejoin": "round", "stroke-linecap": "round",
+      }));
+    }
+    svg2.appendChild(gSocLine);
+
+    // Layer 5: Endpoints & anti-collision capsules (<g id="layerEndpoints">)
+    const gEnd = el("g", { id: "layerEndpoints", visibility: vis.endpoints ? "visible" : "hidden" });
+    if (!dp.inc) {
+      const yStart = sy2(dt.soc0), yEnd = sy2(dt.soc96);
+      gEnd.appendChild(el("circle", { cx: PAD_L, cy: yStart.toFixed(1), r: 4, fill: "#ffffff", stroke: "#0f766e", "stroke-width": 2.2 }));
+      gEnd.appendChild(el("circle", { cx: W - PAD_R, cy: yEnd.toFixed(1), r: 4, fill: "#0f766e", stroke: "#ffffff", "stroke-width": 1.5 }));
+
+      const drawCap = (xAnchor, yDot, socVal, text, isRight) => {
+        const below = socVal > 0.72 * eMax;
+        let cy = below ? (yDot + 17) : (yDot - 14);
+        cy = Math.max(P2_T + 11, Math.min(H2 - P2_B - 11, cy));
+        let w = 14;
+        for (const ch of text) w += (ch.charCodeAt(0) > 255 ? 11 : 6.4);
+        const rx = isRight ? (xAnchor - w - 5) : (xAnchor + 5);
+        gEnd.appendChild(el("rect", { x: rx.toFixed(1), y: (cy - 10).toFixed(1), width: w.toFixed(1), height: 20, rx: 4, fill: "rgba(255,255,255,0.95)", stroke: "#0f766e", "stroke-width": 1.1 }));
+        gEnd.appendChild(el("text", { x: (rx + w / 2).toFixed(1), y: (cy + 3.8).toFixed(1), "text-anchor": "middle", fill: "#0f766e", "font-size": 10.5, "font-weight": 700 }, text));
+      };
+      drawCap(PAD_L, yStart, dt.soc0, `期初 ${dt.soc0.toFixed(1)} MWh`, false);
+      const endLbl = dt.soc96 > 0.01 ? `期末 ${dt.soc96.toFixed(1)} MWh · 跨日结转` : `期末 ${dt.soc96.toFixed(1)} MWh`;
+      drawCap(W - PAD_R, yEnd, dt.soc96, endLbl, true);
+    }
+    svg2.appendChild(gEnd);
+
+    const cross2 = el("line", { x1: 0, x2: 0, y1: P2_T, y2: H2 - P2_B, stroke: "#334155", "stroke-width": 1, "stroke-dasharray": "3 2", visibility: "hidden" });
+    const dotSoc = el("circle", { r: 4.4, fill: "#0f766e", stroke: "#ffffff", "stroke-width": 1.8, visibility: "hidden" });
+    svg2.appendChild(cross2); svg2.appendChild(dotSoc);
+
+    // Precompute per-slot cashflow & cumulative revenue for tooltip
+    const params = D.params;
+    const slotCash = new Array(96).fill(0);
+    const slotCum = new Array(96).fill(0);
+    let cum = 0;
+    for (let t = 0; t < 96; t++) {
+      const raw = isRtExec ? (hasRt ? rt[t] : null) : (hasDa ? da[t] : (hasRt ? rt[t] : null));
+      if (raw != null && !dp.inc) {
+        const ce = raw * (1 + params.charge_loss_rate) + params.charge_surcharge;
+        const de = raw * (1 - params.discharge_loss_rate) + params.discharge_adder;
+        slotCash[t] = (de * dt.pd[t] - ce * dt.pc[t] - params.degradation_cost * dt.pd[t]) * 0.25;
+      }
+      cum += slotCash[t];
+      slotCum[t] = cum;
+    }
+
+    let lastSlot = -1;
+    const tt = document.getElementById("tooltip");
+    const clearHover = () => {
+      cross1.setAttribute("visibility", "hidden");
+      cross2.setAttribute("visibility", "hidden");
+      dotDa.setAttribute("visibility", "hidden");
+      dotRt.setAttribute("visibility", "hidden");
+      dotSoc.setAttribute("visibility", "hidden");
+      tt.style.display = "none";
+      if (lastSlot >= 0 && powerBarRefs[lastSlot]) {
+        powerBarRefs[lastSlot].setAttribute("fill-opacity", "0.28");
+        lastSlot = -1;
+      }
+    };
+    const onMove = (evt, targetSvg) => {
+      const rect = targetSvg.getBoundingClientRect();
+      const svgX = ((evt.clientX - rect.left) / rect.width) * W;
+      if (svgX < PAD_L || svgX > W - PAD_R) { clearHover(); return; }
+      const t = Math.max(0, Math.min(95, Math.floor(((svgX - PAD_L) / PW) * 96)));
+      const cx = xOf(t);
+
+      if (lastSlot !== t) {
+        if (lastSlot >= 0 && powerBarRefs[lastSlot]) powerBarRefs[lastSlot].setAttribute("fill-opacity", "0.28");
+        if (powerBarRefs[t]) powerBarRefs[t].setAttribute("fill-opacity", "0.85");
+        lastSlot = t;
+      }
+
+      cross1.setAttribute("x1", cx.toFixed(1)); cross1.setAttribute("x2", cx.toFixed(1)); cross1.setAttribute("visibility", "visible");
+      cross2.setAttribute("x1", cx.toFixed(1)); cross2.setAttribute("x2", cx.toFixed(1)); cross2.setAttribute("visibility", "visible");
+
+      const dv = (hasDa && vis.daLine) ? da[t] : null;
+      const rv = (hasRt && vis.rtLine) ? rt[t] : null;
+      if (dv != null) { dotDa.setAttribute("cx", cx.toFixed(1)); dotDa.setAttribute("cy", py1(dv).toFixed(1)); dotDa.setAttribute("visibility", "visible"); }
+      else dotDa.setAttribute("visibility", "hidden");
+      if (rv != null) { dotRt.setAttribute("cx", cx.toFixed(1)); dotRt.setAttribute("cy", py1(rv).toFixed(1)); dotRt.setAttribute("visibility", "visible"); }
+      else dotRt.setAttribute("visibility", "hidden");
+
+      const np = dp.inc ? 0 : netP[t];
+      if (!dp.inc && vis.socLine) {
+        dotSoc.setAttribute("cx", cx.toFixed(1));
+        dotSoc.setAttribute("cy", sy2(dt.soc[t]).toFixed(1));
+        dotSoc.setAttribute("visibility", "visible");
+      } else {
+        dotSoc.setAttribute("visibility", "hidden");
+      }
+
+      const rawDa = hasDa ? da[t] : null, rawRt = hasRt ? rt[t] : null;
+      const diff = (rawDa != null && rawRt != null) ? fmtSigned(rawDa - rawRt, 2) + " 元/MWh" : "无";
+      const curSoc = dt.soc[t];
+      const pct = eMax > 0 ? (curSoc / eMax) * 100 : 0;
+      const pLabel = np > 0.001 ? `+${fmtNum(np)} MW（充电）` : (np < -0.001 ? `${fmtNum(np)} MW（放电）` : "0.00 MW（静置）");
+      tt.innerHTML = [
+        `<div class="tt-head">${esc(dp.d)} · 时段 ${slotTime(t)}</div>`,
+        `<div class="tt-row"><span>日前出清价</span><span>${rawDa != null ? fmtNum(rawDa) + " 元/MWh" : "无"}</span></div>`,
+        `<div class="tt-row"><span>实时出清价</span><span>${rawRt != null ? fmtNum(rawRt) + " 元/MWh" : "无"}</span></div>`,
+        `<div class="tt-row"><span>日前与实时价差</span><span>${diff}</span></div>`,
+        `<div class="tt-row"><span>充放功率（+充 / -放）</span><span>${pLabel}</span></div>`,
+        `<div class="tt-row"><span>时段末电池余量 (SOC)</span><span>${fmtNum(curSoc)} MWh (${pct.toFixed(1)}%)</span></div>`,
+        `<div class="tt-row"><span>本时段净现金流</span><span>${fmtSigned(slotCash[t])} 元</span></div>`,
+        `<div class="tt-row"><span>当日累计净收益</span><span>${fmtSigned(slotCum[t])} 元</span></div>`,
+      ].join("");
+      tt.style.display = "block";
+      const tx = Math.min(window.innerWidth - 285, evt.clientX + 16);
+      const ty = Math.min(window.innerHeight - 235, evt.clientY + 12);
+      tt.style.left = Math.max(8, tx) + "px";
+      tt.style.top = Math.max(8, ty) + "px";
+    };
+
+    svg1.onmousemove = (e) => onMove(e, svg1);
+    svg2.onmousemove = (e) => onMove(e, svg2);
+    svg1.onmouseleave = clearHover;
+    svg2.onmouseleave = clearHover;
+  }
+
+  function renderTables() {
+    const roleMeta = {
+      da_causal_baseline: { badge: "可执行基准", cls: "tag-role-base", desc: "按前一日公布的日前电价执行，真实市场可落地，建议作为基准估值口径" },
+      capture_25pct: { badge: "运营捕获参考", cls: "tag-role-cap", desc: "在日前基准上叠加 25% 实时价差捕获，衡量中等交易团队增厚空间" },
+      capture_50pct: { badge: "运营捕获参考", cls: "tag-role-cap", desc: "在日前基准上叠加 50% 实时价差捕获，衡量头部交易团队增厚空间" },
+      rt_upper_bound: { badge: "理想上限·禁直用估值", cls: "tag-role-upper", desc: "假设事前精准预知全天实时电价，仅作理论天花板参考，不可直接用于项目估值" },
+      stress_a_passive_inverted: { badge: "压力底线", cls: "tag-role-stress", desc: "电价倒挂日被迫执行 1 次循环并承担损耗，测算极端行情下的底线现金流" },
+      stress_b_assessment: { badge: "压力底线", cls: "tag-role-stress", desc: "在压力情景 A 基础上再扣减调度/运营考核费用，测算最保守还款底线" },
+    };
+
+    const sTbl = document.getElementById("scenTable");
+    sTbl.innerHTML = `<thead><tr><th>情景名称</th><th>情景定位</th><th>状态</th><th>样本净收益(万元)</th><th>年化净收益(万元)</th><th>业务说明</th></tr></thead><tbody>` +
+      D.scenarios_summary.map((s) => {
+        const rm = roleMeta[s.key] || { badge: "参考情景", cls: "tag-role-cap", desc: s.note };
+        const detail = s.status === "computed" ? `${rm.desc}${s.note && s.note.includes("期末余能") ? "；" + s.note.split("；").slice(-1)[0] : ""}` : s.note;
+        return `<tr><td>${esc(s.label)}</td><td><span class="tag ${rm.cls}">${esc(rm.badge)}</span></td>` +
+          `<td>${s.status === "computed" ? "已计算" : "不适用"}</td>` +
+          `<td>${s.sample_revenue_wan != null ? s.sample_revenue_wan.toFixed(2) : "-"}</td>` +
+          `<td>${s.annual_revenue_wan != null ? s.annual_revenue_wan.toFixed(2) : "-"}</td>` +
+          `<td style="white-space:normal;min-width:260px;">${esc(detail)}</td></tr>`;
+      }).join("") + `</tbody>`;
+
+    const tr = D.scenarios_trace[activeScen];
+    const lbl = SCEN_LIST.find((s) => s.key === activeScen)?.label || activeScen;
+    document.getElementById("monthlyTitle").textContent = `分月运行审计汇总表（${lbl}）`;
+    const mTbl = document.getElementById("monthlyTable");
+    if (!tr || !tr.available) {
+      mTbl.innerHTML = "<tbody><tr><td>当前情景不可用</td></tr></tbody>";
+      return;
+    }
+    mTbl.innerHTML = `<thead><tr><th>月份</th><th>有效天数</th><th>月均日前极差</th><th>月均实时极差</th><th>月充电(MWh)</th><th>月放电(MWh)</th><th>日均等效循环</th><th>月净收益(万元)</th><th>倒挂天数</th></tr></thead><tbody>` +
+      tr.monthly.map((m) =>
+        `<tr class="month-row" data-ym="${esc(m.ym)}" title="点击筛选并定位至该月"><td>${esc(m.ym)}</td><td>${m.valid_days}</td>` +
+        `<td>${fmtNum(m.avg_spread_da)}</td><td>${fmtNum(m.avg_spread_rt)}</td>` +
+        `<td>${fmtNum(m.chg_mwh, 1)}</td><td>${fmtNum(m.dis_mwh, 1)}</td>` +
+        `<td>${fmtNum(m.avg_cycles)}</td><td>${fmtNum(m.rev_wan)}</td><td>${m.inverted_days}</td></tr>`
+      ).join("") + `</tbody>`;
+    mTbl.querySelectorAll("tr.month-row").forEach((rowEl) => {
+      rowEl.onclick = () => {
+        activeFilter = "all";
+        searchText = rowEl.dataset.ym || "";
+        document.getElementById("dateSearch").value = searchText;
+        renderSidebarAndCharts();
+        document.getElementById("chartsPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+      };
+    });
+  }
+
+  function renderSidebarAndCharts() {
+    renderSidebar();
+    renderCharts();
+  }
+
+  function renderAll() {
+    renderHeader();
+    renderKpis();
+    renderPriceLegend();
+    renderLegend();
+    renderSidebarAndCharts();
+    renderTables();
+  }
+
+  function stepDay(delta) {
+    const indices = getFilteredIndices();
+    const pos = indices.indexOf(selectedDayIdx);
+    const next = pos + delta;
+    if (next >= 0 && next < indices.length) {
+      selectedDayIdx = indices[next];
+      renderSidebarAndCharts();
+    }
+  }
+
+  document.getElementById("glossaryToggleBtn").onclick = () => {
+    glossaryOpen = !glossaryOpen;
+    renderHeader();
+  };
+  document.getElementById("dateSearch").addEventListener("input", (e) => {
+    searchText = e.target.value;
+    renderSidebarAndCharts();
+  });
+  document.getElementById("searchClearBtn").onclick = () => {
+    searchText = "";
+    document.getElementById("dateSearch").value = "";
+    renderSidebarAndCharts();
+  };
+  document.querySelectorAll("#sortRow .sort-btn").forEach((btn) => {
+    btn.onclick = () => {
+      activeSort = btn.dataset.sort || "date";
+      renderSidebarAndCharts();
+    };
+  });
+  document.getElementById("prevDayBtn").onclick = () => stepDay(-1);
+  document.getElementById("nextDayBtn").onclick = () => stepDay(1);
+  document.addEventListener("keydown", (e) => {
+    if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+    if (e.key === "ArrowLeft") { e.preventDefault(); stepDay(-1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); stepDay(1); }
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

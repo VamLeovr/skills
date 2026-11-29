@@ -43,10 +43,25 @@ PRIOR_DERIVED_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^(run_status|file_manifest|lint_report)\.json$", re.IGNORECASE),
     re.compile(r"^manifest_summary\.md$", re.IGNORECASE),
     re.compile(r"^(evidence_index|risk_register)\.csv$", re.IGNORECASE),
+    re.compile(r".*尽职调查报告.*\.(?:docx?|pdf|md)$", re.IGNORECASE),
+    re.compile(r".*项目调查报告.*\.(?:docx?|pdf|md)$", re.IGNORECASE),
+    re.compile(r".*评审会汇报.*\.(?:docx?|pptx?|pdf|md)$", re.IGNORECASE),
+    re.compile(r".*核验报告.*\.(?:md|docx?|pdf)$", re.IGNORECASE),
+    re.compile(r".*核验结果.*\.(?:xlsx?|csv|md)$", re.IGNORECASE),
+    re.compile(r".*造价整理.*\.(?:xlsx?|xls)$", re.IGNORECASE),
 )
 
 _CATEGORY_DIR_RE = re.compile(
-    r"^(?:\d+[、.\s_-]*)?(?:项目)?(?:主体)?(?:核心|基础|前期|工程|技术|支持性|其他|补充)?(?:资质|核心|用地|选址|接入|电网|合规|批复|可研|备案|财务|审计|征信|担保|合同|协议|电价|测算|公司|项目|附件|材料|文件|手续|报告|审批)+(?:文件|资料|材料|审批|手续|报告|清单)?$"
+    r"^(?:\d+[、.\s_-]*)?(?:"
+    r"(?:承租人|担保人|保证人|实控人|借款人|业主|EPC|总包方?|运营方?|运维方?|管理人)"
+    r"|(?:项目)?(?:主体|核心|基础|前期|工程|技术|支持性|其他|补充|电网|系统)?(?:资质|用地|选址|接入|电网|合规|批复|可研|可行性研究|备案|核准|纳规|财务|审计|征信|担保|合同|协议|电价|测算|设备|土地|房产|附件|资料|材料|文件|手续|清单)"
+    r"(?:核心|基础|资质|用地|选址|接入|批复|可研|备案|财务|审计|征信|合同|协议|电价|测算|设备|土地|房产|文件|资料|材料|审批|手续|报告|清单|证)*"
+    r"|(?:项目)?(?:财务报表?|财报|审计报告?|征信报告?|接入系统?|历史报告|政府文件)"
+    r")(?:(?:\s*(?:--|-|：|:|_|—)\s*|\s+).+)?$",
+    re.IGNORECASE,
+)
+_GENERIC_DIR_NAMES: frozenset[str] = frozenset(
+    {"项目材料", "项目资料", "资料清单", "项目文件", "资料", "files", "docs", "materials"}
 )
 _CAPACITY_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:mw|mwh|gw|gwh|kw|kwh)", re.IGNORECASE)
 _PILLAR_PATTERNS: dict[str, re.Pattern[str]] = {
@@ -224,7 +239,9 @@ def _detect_multi_project(root: Path, all_files: list[Path]) -> tuple[bool, list
             for pillar, pat in _PILLAR_PATTERNS.items():
                 if pat.search(rel_str):
                     pillars_hit.add(pillar)
-        if has_cap or (not is_cat) or len(pillars_hit) >= 2:
+        if is_cat and not has_cap:
+            continue
+        if has_cap or len(pillars_hit) >= 2:
             project_subdirs.append(top_name)
 
     return (len(project_subdirs) >= 2, project_subdirs)
@@ -404,15 +421,31 @@ def _compute_coverage(files: list[dict[str, Any]]) -> dict[str, Any]:
     total_pdf_pages = sum(int(f.get("page_count", 0)) for f in files if f.get("ext") == ".pdf")
     read_pages = sum(len(f.get("read_pages", [])) for f in files if f.get("ext") == ".pdf")
     low_text_pages_total = sum(len(f.get("low_text_pages", [])) for f in files if f.get("ext") == ".pdf")
+    read_by_sha: dict[str, set[int]] = defaultdict(set)
+    for f in files:
+        if f.get("ext") == ".pdf" and f.get("sha256"):
+            read_by_sha[str(f["sha256"])].update(f.get("read_pages", []))
     unread_list: list[dict[str, Any]] = []
     unread_count = 0
+    counted_hashes: set[str] = set()
     for f in files:
         if f.get("ext") != ".pdf":
             continue
-        rem = f.get("unread_low_text_pages", [])
-        if rem:
+        fname = Path(str(f.get("source_file", ""))).name
+        sha = str(f.get("sha256") or "")
+        is_hidden = _is_ignored_file(fname)
+        is_rep = (not is_hidden) and (not f.get("duplicate_of_counted")) and (not sha or sha not in counted_hashes)
+        if sha and not is_hidden and not f.get("duplicate_of_counted"):
+            counted_hashes.add(sha)
+        rem = [p for p in f.get("unread_low_text_pages", []) if not sha or p not in read_by_sha.get(sha, set())]
+        if not rem:
+            continue
+        item: dict[str, Any] = {"source_file": f["source_file"], "pages": list(rem)}
+        if is_rep:
             unread_count += len(rem)
-            unread_list.append({"source_file": f["source_file"], "pages": list(rem)})
+        else:
+            item["duplicate_of_counted"] = True
+        unread_list.append(item)
     return {
         "total_files": total_files,
         "readable_files": readable_files,
@@ -623,7 +656,15 @@ def run_probe(
                 elif rel_parts[0] == matched_sub:
                     selected.append((f, False))
         else:
-            slug = _sanitize_slug(real_path.name)
+            cleaned_name = real_path.name.strip("[]【】").strip()
+            if (
+                cleaned_name.lower() in _GENERIC_DIR_NAMES
+                and real_path.parent != real_path
+                and not is_forbidden_directory(real_path.parent)
+            ):
+                slug = _sanitize_slug(f"{real_path.parent.name}_{cleaned_name}")
+            else:
+                slug = _sanitize_slug(cleaned_name or real_path.name)
             scope = {
                 "kind": "dir",
                 "input_realpath": real_input,
@@ -1104,21 +1145,39 @@ def mark_read(run_dir: Path, rel_file: str, pages_spec: str) -> dict[str, Any]:
     return manifest["run"]["coverage"]
 
 
+def record_executed_module(run_dir: Path, module_name: str, status: str, reason: str | None = None) -> dict[str, Any]:
+    manifest_path = run_dir / "file_manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError("file_manifest.json not found in %s" % run_dir)
+    mod = module_name.strip()
+    if not mod:
+        raise ValueError("module_name cannot be empty")
+    if status not in {"ready", "skipped", "failed", "partial"}:
+        raise ValueError("Invalid module status: %s" % status)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    exec_mods = manifest.setdefault("run", {}).get("executed_modules")
+    if not isinstance(exec_mods, dict):
+        exec_mods = {}
+        manifest["run"]["executed_modules"] = exec_mods
+    entry: dict[str, Any] = {"status": status, "updated_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+    if reason:
+        entry["reason"] = reason
+    exec_mods[mod] = entry
+    _write_json_atomic(manifest_path, manifest)
+    if all(k in manifest for k in ("scope", "capabilities", "files", "archives", "duplicate_groups")):
+        (run_dir / "manifest_summary.md").write_text(_render_manifest_summary(manifest), encoding="utf-8")
+    return exec_mods
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Deterministic document I/O tool for lease-project-scan v3")
     parser.add_argument("--no-reexec", action="store_true", help="Disable Python interpreter re-exec")
     sub = parser.add_subparsers(dest="command", required=True)
-
     sub.add_parser("check-env", help="Probe and print runtime capabilities JSON")
 
     p_probe = sub.add_parser("probe", help="Walk and probe project files")
     p_probe.add_argument("--input", required=True, help="Project directory or single file path")
-    p_probe.add_argument(
-        "--mode",
-        default="standard",
-        choices=["intake", "quick_takeaway", "standard", "deep"],
-        help="Run mode",
-    )
+    p_probe.add_argument("--mode", default="standard", choices=["intake", "quick_takeaway", "standard", "deep"], help="Run mode")
     p_probe.add_argument("--subproject", default=None, help="Target subproject folder name")
     p_probe.add_argument("--out", "--out-dir", dest="out", default=None, help="Override output directory")
 
@@ -1132,7 +1191,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_render.add_argument("file", help="Path to PDF or document")
     p_render.add_argument("--pages", default=None, help="1-indexed page ranges")
     p_render.add_argument("--dpi", type=int, default=180, help="Render DPI (default 180)")
-    p_render.add_argument("--out-dir", required=True, help="Output directory for PNGs")
+    p_render.add_argument("--out-dir", required=True, help="Output directory for PNGs (recommended: <run_dir>/_work/visual_check/)")
 
     p_ocr = sub.add_parser("ocr", help="Run OCR on PDF pages or image, outputting JSONL")
     p_ocr.add_argument("file", help="Path to PDF or image")
@@ -1146,6 +1205,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_mark.add_argument("--file", required=True, help="Relative source_file path")
     p_mark.add_argument("--pages", required=True, help="1-indexed page ranges or 'all'")
 
+    p_rec = sub.add_parser("record-module", help="Record executed module status in file_manifest.json")
+    p_rec.add_argument("--run", required=True, help="Run output directory")
+    p_rec.add_argument("--module", required=True, help="Module name")
+    p_rec.add_argument("--status", required=True, choices=["ready", "skipped", "failed"], help="Module status")
+    p_rec.add_argument("--reason", default=None, help="Optional status reason")
     return parser
 
 
@@ -1224,6 +1288,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "mark-read":
             cov = mark_read(Path(args.run).expanduser(), args.file, args.pages)
             print(json.dumps({"coverage": cov}, ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "record-module":
+            mods = record_executed_module(
+                Path(args.run).expanduser(), args.module, args.status, reason=args.reason
+            )
+            print(json.dumps({"executed_modules": mods}, ensure_ascii=False, indent=2))
             return 0
     except PermissionError as exc:
         print("ERROR: %s" % exc, file=sys.stderr)

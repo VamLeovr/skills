@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime as dt
 import json
 import os
 import posixpath
@@ -55,10 +56,11 @@ class LintIssue:
 
 _FENCE_OPEN_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 _ENGINE_BLOCK_RE = re.compile(
-    r"<!--\s*engine:([a-zA-Z0-9_-]+)\s*-->(.*?)<!--\s*/engine\s*-->",
+    r"<!--\s*engine:([a-zA-Z0-9_-]+(?::[a-zA-Z0-9_-]+)?)\s*-->(.*?)<!--\s*/engine\s*-->",
     re.DOTALL,
 )
-_ENGINE_TAG_RE = re.compile(r"<!--\s*/?engine(?::[a-zA-Z0-9_-]+)?\s*-->")
+_ENGINE_TAG_RE = re.compile(r"<!--\s*/?engine(?::[a-zA-Z0-9_-]+(?::[a-zA-Z0-9_-]+)?)?\s*-->")
+_CANONICAL_ENGINE_DIR = {"c1": "grid_access", "spot_backtest": "spot_backtest", "workbook_audit": "feasibility"}
 
 _DOUBLE_BRACKET_RE = re.compile(r"\[\[([FE]-\d+)\]\](?:\(#[^)]*\))?", re.IGNORECASE)
 _CITE_RE = re.compile(r"(?<!\[)\[([FE]-\d+)\]\(#([fe]-\d+)\)", re.IGNORECASE)
@@ -84,6 +86,34 @@ _BAD_MODULE_STATUSES = {
     "blocked_by_classification",
     "blocked_by_missing_input",
 }
+_READY_MODULE_SPECS = tuple(
+    (
+        k,
+        re.compile(
+            rf"(?<![A-Za-z0-9_]){p}\s*(?:[(（]\s*ready\s*[)）]|[:：]\s*ready(?![A-Za-z0-9_])|\s+ready(?![A-Za-z0-9_]))",
+            re.IGNORECASE,
+        ),
+        j,
+    )
+    for k, p, j in (
+        ("grid_access", "(?:grid_access|c1)", "modules/grid_access/c1_results.json"),
+        ("spot_backtest", "spot_backtest", "modules/spot_backtest/backtest_summary.json"),
+        ("feasibility", "feasibility", "modules/feasibility/workbook_audit.json"),
+    )
+)
+_GRID_STORAGE_H2_CHECKS = (
+    ("文件读取", re.compile(r"文件读取|覆盖边界")),
+    ("交易主体", re.compile(r"交易主体|项目全貌")),
+    ("资产/合规", re.compile(r"项目资产|合规|建设条件")),
+    ("可研核验", re.compile(r"可研|可行性|时效性")),
+    ("接入与C1", re.compile(r"接入|潮流|C1", re.IGNORECASE)),
+    ("收益与回测", re.compile(r"收益|测算|回测")),
+    ("运营兜底", re.compile(r"运营|运维|兜底")),
+    ("政策扫描", re.compile(r"政策|市场机制")),
+    ("担保与征信", re.compile(r"担保|征信|主体实力")),
+    ("补材料", re.compile(r"补材料|待核验|前置条件")),
+    ("访谈QA", re.compile(r"访谈|QA", re.IGNORECASE)),
+)
 
 _RAW_JSON_RE = re.compile(r"""\{["'][^"'\n]{1,60}["']\s*:""")
 
@@ -94,8 +124,14 @@ _BARE_LATEX_RE = re.compile(r"(?<![a-zA-Z\\])(?:ext|rac|imes|extbf)\{")
 _PROSE_TILDE_RE = re.compile(
     r"(?:\d|[0-9](?:[年月日点时分秒%万亿]|MW|MWh|kW|kWh|MVA|kV|万元|亿元|小时))\s*(?<!~)~(?!~)\s*\d"
 )
+_CJK_TILDE_RE = re.compile(r"[\u4e00-\u9fff]\s*(?<!~)~(?!~)\s*[\u4e00-\u9fff]")
 _URL_RE = re.compile(r"https?://\S+")
 _TILDE_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])~/[^\s),;'\"`]*")
+_STALE_REL_DATE_RE = re.compile(
+    r"(?:距|距离)\s*(20\d{2})[-/年](\d{1,2})[-/月](\d{1,2})日?[^。；\n]{0,16}(?:仅剩|尚余|还有|不足|未到期)"
+)
+_ISO_DATE_RE = re.compile(r"(?<!\d)(20\d{2})-(\d{2})-(\d{2})(?!\d)")
+_DIR_DATE_RE = re.compile(r"(20\d{2})(\d{2})(\d{2})(?:[-_]\d{4,6})?$")
 
 _NUM_TOKEN_RE = re.compile(
     r"(?<![A-Za-z0-9_.])([+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?|[+-]?\d+(?:\.\d+)?)(%?)"
@@ -567,11 +603,29 @@ def _check_hb1_evidence_anchors(
     return issues, stats
 
 
+def _extract_exec_map(manifest: Optional[Dict[str, Any]]) -> Tuple[Dict[str, Any], Dict[str, Dict[str, Any]]]:
+    """Normalize run object and executed_modules map from file_manifest.json."""
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("run"), dict):
+        return {}, {}
+    run_obj = manifest["run"]
+    exec_raw = run_obj.get("executed_modules")
+    exec_map: Dict[str, Dict[str, Any]] = {}
+    if isinstance(exec_raw, dict):
+        exec_map = {str(k): (dict(v) if isinstance(v, dict) else {"status": str(v)}) for k, v in exec_raw.items()}
+    elif isinstance(exec_raw, list):
+        for idx, item in enumerate(exec_raw):
+            if isinstance(item, dict):
+                exec_map[str(item.get("module") or item.get("name") or item.get("id") or idx)] = dict(item)
+    return run_obj, exec_map
+
+
 def _check_hb2_status_header(
     segments: List[Segment],
     manifest: Optional[Dict[str, Any]],
-) -> List[LintIssue]:
+    run_dir: Optional[Path] = None,
+) -> Tuple[List[LintIssue], List[LintIssue]]:
     issues: List[LintIssue] = []
+    soft_issues: List[LintIssue] = []
     required_fields = ("运行模式", "报告阶段", "专业模块", "覆盖率")
     found_fields: Dict[str, Tuple[int, str]] = {}
 
@@ -579,110 +633,76 @@ def _check_hb2_status_header(
         if seg.kind == "fenced_code":
             continue
         for line_no, line in _iter_segment_lines(seg):
-            if line_no > 30:
-                continue
-            m = _HEADER_FIELD_RE.match(line)
-            if m:
-                key = m.group(1)
-                val = m.group(2).strip()
-                if key not in found_fields:
-                    found_fields[key] = (line_no, val)
+            if line_no <= 30:
+                m = _HEADER_FIELD_RE.match(line)
+                if m and m.group(1) not in found_fields:
+                    found_fields[m.group(1)] = (line_no, m.group(2).strip())
 
     for key in required_fields:
         if key not in found_fields or not found_fields[key][1]:
-            issues.append(
-                LintIssue(
-                    rule_id="HB2",
-                    rule_name="status_header_consistency",
-                    line=1,
-                    message=f"报告头部缺少必填状态字段 `{key}` 或字段为空",
-                    detail="前 30 行必须包含 运行模式、报告阶段、专业模块、覆盖率",
-                )
-            )
+            issues.append(LintIssue("HB2", "status_header_consistency", 1, f"报告头部缺少必填状态字段 `{key}` 或字段为空", "前 30 行必须包含 运行模式、报告阶段、专业模块、覆盖率"))
 
     if "报告阶段" not in found_fields:
-        return issues
+        return issues, soft_issues
 
     stage_line, stage_val = found_fields["报告阶段"]
-    if stage_val.lower() != "final":
-        return issues
+    stage_lower = stage_val.lower()
+    run_obj, exec_map = _extract_exec_map(manifest)
+    planned_names = [
+        p if isinstance(p, str) else (str(p.get("module") or p.get("name") or "") if isinstance(p, dict) else "")
+        for p in (run_obj.get("planned_modules") or [])
+    ]
+    planned_names = [p for p in planned_names if p]
+
+    # Verify declared ready engines exist on disk or in executed_modules for final & partial_final
+    if stage_lower in ("final", "partial_final") and "专业模块" in found_fields and (run_dir is not None or manifest is not None):
+        mod_line, mod_val = found_fields["专业模块"]
+        for mod_key, mod_re, rel_json in _READY_MODULE_SPECS:
+            if not mod_re.search(mod_val):
+                continue
+            has_disk = (run_dir / rel_json).is_file() if run_dir is not None else False
+            exec_info = exec_map.get(mod_key)
+            exec_st = str(exec_info.get("status") or exec_info.get("result") or "").strip().lower() if isinstance(exec_info, dict) else ""
+            if not has_disk and not (isinstance(exec_info, dict) and exec_st in ("", "ready")):
+                issues.append(LintIssue("HB2", "status_header_consistency", mod_line, f"报告阶段为 {stage_val}，专业模块声明 `{mod_key}` 为 ready，但缺少 `{rel_json}` 与 executed_modules 记录", mod_val))
+
+    if stage_lower == "partial_final" and planned_names and all(
+        str((exec_map.get(p) or {}).get("status") or (exec_map.get(p) or {}).get("result") or "").strip().lower() == "ready"
+        for p in planned_names
+    ):
+        soft_issues.append(LintIssue("SW-STAGE", "partial_final_all_modules_ready", stage_line, "所有 planned_modules 均已在 executed_modules 中标记 ready，但报告阶段仍为 partial_final", "存在未读扫描页或外部缺口时允许保留 partial_final，否则建议核对后升级为 final"))
+
+    if stage_lower != "final":
+        return issues, soft_issues
 
     # Final stage consistency checks
     if "专业模块" in found_fields:
         mod_line, mod_val = found_fields["专业模块"]
         bm = _BAD_MODULE_STATUS_WORD_RE.search(mod_val)
         if bm:
-            issues.append(
-                LintIssue(
-                    rule_id="HB2",
-                    rule_name="status_header_consistency",
-                    line=mod_line,
-                    message=f"报告阶段为 final，但专业模块头信息包含 `{bm.group(1)}`",
-                    detail=mod_val,
-                )
-            )
+            issues.append(LintIssue("HB2", "status_header_consistency", mod_line, f"报告阶段为 final，但专业模块头信息包含 `{bm.group(1)}`", mod_val))
 
-    if isinstance(manifest, dict) and isinstance(manifest.get("run"), dict):
-        run_obj = manifest["run"]
+    if run_obj:
         skipped_reason = str(run_obj.get("skipped_reason") or "").strip()
-        exec_raw = run_obj.get("executed_modules")
-        exec_map: Dict[str, Dict[str, Any]] = {}
-        if isinstance(exec_raw, dict):
-            for k, v in exec_raw.items():
-                exec_map[str(k)] = dict(v) if isinstance(v, dict) else {"status": str(v)}
-        elif isinstance(exec_raw, list):
-            for idx, item in enumerate(exec_raw):
-                if isinstance(item, dict):
-                    name = str(item.get("module") or item.get("name") or item.get("id") or idx)
-                    exec_map[name] = dict(item)
-
         for mod_name, info in exec_map.items():
             for field in ("status", "result", "dispatch"):
                 val = str(info.get(field) or "").strip().lower()
                 if val in _BAD_MODULE_STATUSES:
-                    issues.append(
-                        LintIssue(
-                            rule_id="HB2",
-                            rule_name="status_header_consistency",
-                            line=stage_line,
-                            message=f"报告阶段为 final，但 file_manifest.json 中模块 `{mod_name}` 状态为 `{val}`",
-                            detail=f"run.executed_modules.{mod_name}.{field}={val}",
-                        )
-                    )
+                    issues.append(LintIssue("HB2", "status_header_consistency", stage_line, f"报告阶段为 final，但 file_manifest.json 中模块 `{mod_name}` 状态为 `{val}`", f"run.executed_modules.{mod_name}.{field}={val}"))
                     break
 
         if skipped_reason != "out_of_scope_single_file":
-            planned = run_obj.get("planned_modules") or []
-            for p in planned:
-                p_name = p if isinstance(p, str) else str(p.get("module") or p.get("name") or "")
-                if not p_name:
-                    continue
+            for p_name in planned_names:
                 if p_name not in exec_map:
-                    issues.append(
-                        LintIssue(
-                            rule_id="HB2",
-                            rule_name="status_header_consistency",
-                            line=stage_line,
-                            message=f"报告阶段为 final，但计划模块 `{p_name}` 未在 executed_modules 中执行",
-                            detail="除非 skipped_reason=out_of_scope_single_file，否则 final 不允许缺漏计划模块",
-                        )
-                    )
+                    issues.append(LintIssue("HB2", "status_header_consistency", stage_line, f"报告阶段为 final，但计划模块 `{p_name}` 未在 executed_modules 中执行", "除非 skipped_reason=out_of_scope_single_file，否则 final 不允许缺漏计划模块"))
                 else:
                     m_info = exec_map[p_name]
                     m_status = str(m_info.get("status") or m_info.get("result") or "").strip().lower()
                     m_reason = str(m_info.get("reason") or m_info.get("skipped_reason") or "").strip()
                     if m_status == "skipped" and not m_reason:
-                        issues.append(
-                            LintIssue(
-                                rule_id="HB2",
-                                rule_name="status_header_consistency",
-                                line=stage_line,
-                                message=f"报告阶段为 final，计划模块 `{p_name}` 标记 skipped 但缺少有效原因",
-                                detail="需补充 skipped reason 或降级为 partial_final",
-                            )
-                        )
+                        issues.append(LintIssue("HB2", "status_header_consistency", stage_line, f"报告阶段为 final，计划模块 `{p_name}` 标记 skipped 但缺少有效原因", "需补充 skipped reason 或降级为 partial_final"))
 
-    return issues
+    return issues, soft_issues
 
 
 def _check_hb3_raw_json_leak(segments: List[Segment]) -> List[LintIssue]:
@@ -705,8 +725,13 @@ def _check_hb3_raw_json_leak(segments: List[Segment]) -> List[LintIssue]:
     return issues
 
 
-def _check_hb4_heading_hierarchy(segments: List[Segment], asset_type: str) -> List[LintIssue]:
+def _check_hb4_heading_hierarchy(
+    segments: List[Segment],
+    asset_type: str,
+    manifest: Optional[Dict[str, Any]] = None,
+) -> Tuple[List[LintIssue], List[LintIssue]]:
     issues: List[LintIssue] = []
+    soft_issues: List[LintIssue] = []
     heading_count = 0
     h1_count = 0
     h2_titles: List[str] = []
@@ -754,7 +779,16 @@ def _check_hb4_heading_hierarchy(segments: List[Segment], asset_type: str) -> Li
                     )
                 )
 
-    return issues
+    if asset_type == "grid_storage":
+        mode = str(manifest["run"].get("mode") or "").strip().lower() if isinstance(manifest, dict) and isinstance(manifest.get("run"), dict) else ""
+        is_hard = manifest is not None and mode in ("standard", "deep")
+        rid, rname = ("HB4", "heading_hierarchy") if is_hard else ("SW-SECTION", "missing_asset_section")
+        target = issues if is_hard else soft_issues
+        for label, pat in _GRID_STORAGE_H2_CHECKS:
+            if not any(pat.search(t) for t in h2_titles):
+                target.append(LintIssue(rid, rname, 1, f"电网侧独立储能({mode or 'unscoped'})缺少核心二级章节 `{label}`", f"已检测到的 ## 章节: {h2_titles[:15]}"))
+
+    return issues, soft_issues
 
 
 def _check_hb5_math_and_tilde(segments: List[Segment]) -> List[LintIssue]:
@@ -789,19 +823,19 @@ def _check_hb5_math_and_tilde(segments: List[Segment]) -> List[LintIssue]:
                         )
                     )
 
-            # 2) Unescaped tilde `~` ONLY in prose spans
-            if seg.kind == "prose":
+            # 2) Unescaped tilde `~` in prose and engine_block spans
+            if seg.kind in ("prose", "engine_block"):
                 cleaned = _URL_RE.sub(" ", line)
                 cleaned = _TILDE_PATH_RE.sub(" ", cleaned)
-                tm = _PROSE_TILDE_RE.search(cleaned)
+                tm = _PROSE_TILDE_RE.search(cleaned) or _CJK_TILDE_RE.search(cleaned)
                 if tm:
                     issues.append(
                         LintIssue(
                             rule_id="HB5",
                             rule_name="math_escape_and_tilde",
                             line=line_no,
-                            message=f"正文区间出现未转义波浪号 `{tm.group(0)}`（会触发 Markdown 删除线渲染）",
-                            detail="数值/时间范围请改用 `至` 或带空格的 ` - `",
+                            message=f"正文或引擎表区间出现未转义波浪号 `{tm.group(0)}`（会触发 Markdown 删除线渲染）",
+                            detail="数值/时间/实体连接范围请改用 `至` 或带空格的 ` - `",
                         )
                     )
 
@@ -877,131 +911,131 @@ def _check_hb6_engine_audit(
         tail = prose_no_commas[nm.end(): nm.end() + 32]
         prose_numbers.append((fval, tail))
 
+    grouped: Dict[str, List[Tuple[Path, Dict[str, Any]]]] = {}
     for json_path in sorted(modules_dir.rglob("*.json")):
         data = _load_json(json_path)
         if not isinstance(data, dict) or "engine" not in data:
             continue
         if "table_file" not in data and "anchors" not in data:
             continue
+        grouped.setdefault(str(data["engine"]), []).append((json_path, data))
 
-        engine_name = str(data["engine"])
-        engines_checked.append(engine_name)
-
-        # Spot backtest solver integrity gate: block computed scenarios if constraints were unenforced/violated
+    def _check_solver(tag: str, data: Dict[str, Any]) -> None:
         s_info = data.get("solver_info")
-        if engine_name == "spot_backtest" and isinstance(s_info, dict):
+        if str(data.get("engine")) == "spot_backtest" and isinstance(s_info, dict):
             unenforced = bool(s_info.get("cycle_cap_unenforced"))
             viol_cnt = int(s_info.get("soc_violations") or 0) + int(s_info.get("cycle_cap_violations") or 0)
             sc_map = data.get("scenarios") if isinstance(data.get("scenarios"), dict) else {}
             computed_keys = [k for k, v in sc_map.items() if isinstance(v, dict) and v.get("status") == "computed"]
             if (unenforced or viol_cnt > 0) and computed_keys:
-                issues.append(
-                    LintIssue(
-                        rule_id="HB6",
-                        rule_name="engine_value_anchor_audit",
-                        line=1,
-                        message=f"spot_backtest 存在未生效或违例约束（cycle_cap_unenforced={unenforced}, violations={viol_cnt}），禁止输出已计算情景",
-                        detail=f"受影响情景: {computed_keys}",
-                    )
-                )
+                issues.append(LintIssue(
+                    rule_id="HB6", rule_name="engine_value_anchor_audit", line=1,
+                    message=f"{tag} 存在未生效或违例约束（cycle_cap_unenforced={unenforced}, violations={viol_cnt}），禁止输出已计算情景",
+                    detail=f"受影响情景: {computed_keys}",
+                ))
 
-        # 1) Table numeric multiset check
+    def _check_table(tag: str, json_path: Path, data: Dict[str, Any], blocks: List[Segment], required: bool) -> None:
         table_file = data.get("table_file")
-        if table_file:
-            blocks = engine_blocks.get(engine_name, [])
-            if not blocks:
-                issues.append(
-                    LintIssue(
-                        rule_id="HB6",
-                        rule_name="engine_value_anchor_audit",
-                        line=1,
-                        message=f"缺少引擎 `{engine_name}` 的嵌入式表格块 `<!-- engine:{engine_name} -->`",
-                        detail=f"请嵌入 {json_path.parent.name}/{table_file}",
-                    )
-                )
-            else:
-                table_path = json_path.parent / str(table_file)
-                if not table_path.is_file():
-                    table_path = run_dir / str(table_file)
-                if not table_path.is_file():
-                    issues.append(
-                        LintIssue(
-                            rule_id="HB6",
-                            rule_name="engine_value_anchor_audit",
-                            line=blocks[0].start_line,
-                            message=f"引擎 `{engine_name}` 引用了不存在的表格文件 `{table_file}`",
-                            detail=str(json_path),
-                        )
-                    )
-                else:
-                    expected_text = table_path.read_text(encoding="utf-8")
-                    report_text = "\n".join(b.text for b in blocks)
-                    exp_counter = Counter(_extract_numeric_tokens(expected_text))
-                    rep_counter = Counter(_extract_numeric_tokens(report_text))
-                    if exp_counter != rep_counter:
-                        missing = list((exp_counter - rep_counter).elements())
-                        extra = list((rep_counter - exp_counter).elements())
-                        issues.append(
-                            LintIssue(
-                                rule_id="HB6",
-                                rule_name="engine_value_anchor_audit",
-                                line=blocks[0].start_line,
-                                message=f"引擎 `{engine_name}` 表格数值多重集与 {table_file} 不一致",
-                                detail=f"missing={missing[:20]}, extra={extra[:20]}",
-                            )
-                        )
+        if not table_file:
+            return
+        if not blocks:
+            if required:
+                issues.append(LintIssue(
+                    rule_id="HB6", rule_name="engine_value_anchor_audit", line=1,
+                    message=f"缺少引擎 `{tag}` 的嵌入式表格块 `<!-- engine:{tag} -->`",
+                    detail=f"请嵌入 {json_path.parent.name}/{table_file}",
+                ))
+            return
+        table_path = json_path.parent / str(table_file)
+        if not table_path.is_file():
+            table_path = run_dir / str(table_file)
+        if not table_path.is_file():
+            issues.append(LintIssue(
+                rule_id="HB6", rule_name="engine_value_anchor_audit", line=blocks[0].start_line,
+                message=f"引擎 `{tag}` 引用了不存在的表格文件 `{table_file}`", detail=str(json_path),
+            ))
+            return
+        exp_counter = Counter(_extract_numeric_tokens(table_path.read_text(encoding="utf-8")))
+        rep_counter = Counter(_extract_numeric_tokens("\n".join(b.text for b in blocks)))
+        if exp_counter != rep_counter:
+            missing = list((exp_counter - rep_counter).elements())
+            extra = list((rep_counter - exp_counter).elements())
+            issues.append(LintIssue(
+                rule_id="HB6", rule_name="engine_value_anchor_audit", line=blocks[0].start_line,
+                message=f"引擎 `{tag}` 表格数值多重集与 {table_file} 不一致",
+                detail=f"missing={missing[:20]}, extra={extra[:20]}",
+            ))
 
-        # 2) Prose anchor check
+    def _check_prose_anchors(engine_name: str, data: Dict[str, Any]) -> None:
         anchors = data.get("anchors")
-        if isinstance(anchors, list):
-            for anchor in anchors:
-                if not isinstance(anchor, dict) or anchor.get("prose") is not True:
-                    continue
-                val = anchor.get("value")
-                unit = str(anchor.get("unit") or "").strip()
-                if val is None:
-                    continue
-                if _significant_digits_count(val) < 3 and not unit:
-                    continue
-
-                display = str(anchor.get("display") or "").strip()
-                matched = False
-
-                if display:
-                    disp_compact = re.sub(r"\s+", "", re.sub(r"(?<=\d),(?=\d)", "", display)).lower()
-                    if disp_compact and disp_compact in prose_compact:
+        if not isinstance(anchors, list):
+            return
+        for anchor in anchors:
+            if not isinstance(anchor, dict) or anchor.get("prose") is not True:
+                continue
+            val, unit = anchor.get("value"), str(anchor.get("unit") or "").strip()
+            if val is None or (_significant_digits_count(val) < 3 and not unit):
+                continue
+            display = str(anchor.get("display") or "").strip()
+            matched = False
+            if display:
+                disp_compact = re.sub(r"\s+", "", re.sub(r"(?<=\d),(?=\d)", "", display)).lower()
+                if disp_compact and disp_compact in prose_compact:
+                    matched = True
+            if not matched:
+                try:
+                    target_val = float(val)
+                    decimals = int(anchor.get("decimals")) if anchor.get("decimals") is not None else 2
+                    tol = 0.5 * (10.0 ** (-decimals)) + 1e-9
+                    unit_compact = re.sub(r"\s+", "", unit).lower()
+                    for pval, tail in prose_numbers:
+                        if not _same_sign(pval, target_val) or abs(pval - target_val) > tol:
+                            continue
+                        if unit_compact and not re.sub(r"\s+", "", tail).lower().startswith(unit_compact):
+                            continue
                         matched = True
+                        break
+                except (TypeError, ValueError):
+                    matched = False
+            if not matched:
+                issues.append(LintIssue(
+                    rule_id="HB6", rule_name="engine_value_anchor_audit", line=1,
+                    message=f"引擎 `{engine_name}` 关键正文锚点 `{anchor.get('key', '')}` 未在正文复述",
+                    detail=f"预期值 display={display!r} (value={val}, unit={unit!r})",
+                ))
 
-                if not matched:
-                    try:
-                        target_val = float(val)
-                        decimals = int(anchor.get("decimals")) if anchor.get("decimals") is not None else 2
-                        tol = 0.5 * (10.0 ** (-decimals)) + 1e-9
-                        unit_compact = re.sub(r"\s+", "", unit).lower()
-                        for pval, tail in prose_numbers:
-                            if not _same_sign(pval, target_val):
-                                continue
-                            if abs(pval - target_val) > tol:
-                                continue
-                            if unit_compact:
-                                tail_compact = re.sub(r"\s+", "", tail).lower()
-                                if not tail_compact.startswith(unit_compact):
-                                    continue
-                            matched = True
-                            break
-                    except (TypeError, ValueError):
-                        matched = False
+    for engine_name, records in grouped.items():
+        if len(records) == 1:
+            json_path, data = records[0]
+            engines_checked.append(engine_name)
+            _check_solver(engine_name, data)
+            blocks = engine_blocks.get(engine_name) or engine_blocks.get(f"{engine_name}:{json_path.parent.name}") or []
+            _check_table(engine_name, json_path, data, blocks, required=True)
+            _check_prose_anchors(engine_name, data)
+            continue
 
-                if not matched:
-                    issues.append(
-                        LintIssue(
-                            rule_id="HB6",
-                            rule_name="engine_value_anchor_audit",
-                            line=1,
-                            message=f"引擎 `{engine_name}` 关键正文锚点 `{anchor.get('key', '')}` 未在正文复述",
-                            detail=f"预期值 display={display!r} (value={val}, unit={unit!r})",
-                        )
-                    )
+        canon_dir = _CANONICAL_ENGINE_DIR.get(engine_name, engine_name)
+        primary = next((r for r in records if r[0].parent.name == canon_dir), None)
+        if primary is None:
+            primary = next((r for r in records if r[0].parent.name == engine_name), records[0])
+        p_path, p_data = primary
+        engines_checked.append(engine_name)
+        _check_solver(engine_name, p_data)
+        p_blocks = engine_blocks.get(engine_name) or engine_blocks.get(f"{engine_name}:{p_path.parent.name}") or []
+        _check_table(engine_name, p_path, p_data, p_blocks, required=True)
+        _check_prose_anchors(engine_name, p_data)
+
+        for s_path, s_data in records:
+            if s_path == p_path:
+                continue
+            subdir = s_path.parent.name
+            short_tag = subdir[len(engine_name) + 1:] if subdir.startswith(engine_name + "_") else subdir
+            v_tag = f"{engine_name}:{short_tag}"
+            s_blocks = engine_blocks.get(v_tag) or engine_blocks.get(f"{engine_name}:{subdir}") or []
+            if s_blocks:
+                engines_checked.append(v_tag)
+                _check_solver(v_tag, s_data)
+                _check_table(v_tag, s_path, s_data, s_blocks, required=False)
 
     return issues, engines_checked
 
@@ -1091,12 +1125,67 @@ def _check_sw2_table_placeholders(segments: List[Segment]) -> List[LintIssue]:
     return issues
 
 
+def _parse_ymd(y: str, m: str, d: str) -> Optional[dt.date]:
+    """Parse year/month/day strings into a date or return None if invalid."""
+    try:
+        return dt.date(int(y), int(m), int(d))
+    except ValueError:
+        return None
+
+
+def _infer_ref_date(ev_rows: List[Dict[str, str]], run_dir: Optional[Path]) -> dt.date:
+    """Infer report reference date from evidence retrieved_at, run_dir suffix, or today."""
+    dates = [
+        parsed
+        for row in ev_rows
+        for m in [_ISO_DATE_RE.search(str(row.get("retrieved_at") or "").strip())]
+        if m
+        for parsed in [_parse_ymd(m.group(1), m.group(2), m.group(3))]
+        if parsed is not None
+    ]
+    if dates:
+        return max(dates)
+    if run_dir is not None:
+        dm = _DIR_DATE_RE.search(run_dir.name)
+        if dm:
+            parsed = _parse_ymd(dm.group(1), dm.group(2), dm.group(3))
+            if parsed is not None:
+                return parsed
+    return dt.date.today()
+
+
+def _check_sw3_temporal_and_id_prefix(segments: List[Segment], run_dir: Optional[Path]) -> List[LintIssue]:
+    """Emit SW3 warnings for stale relative-date claims and F-/E- prefix mismatches."""
+    issues: List[LintIssue] = []
+    ev_csv = run_dir / "evidence_index.csv" if run_dir is not None else None
+    ev_rows = _load_csv_rows(ev_csv) if (ev_csv is not None and ev_csv.is_file()) else []
+    ref_date = _infer_ref_date(ev_rows, run_dir)
+
+    for seg in segments:
+        if seg.kind not in ("prose", "engine_block"):
+            continue
+        for line_no, line in _iter_segment_lines(seg):
+            for m in _STALE_REL_DATE_RE.finditer(line):
+                target_date = _parse_ymd(m.group(1), m.group(2), m.group(3))
+                if target_date is not None and target_date < ref_date:
+                    issues.append(LintIssue("SW3", "stale_relative_date_claim", line_no, f"相对时态表述 `{m.group(0)}` 目标日期 {target_date.isoformat()} 早于基准日 {ref_date.isoformat()}", "已逾期节点请改写为 `已逾期 X 个月 / X 天`，勿沿用旧稿未来时态"))
+
+    for idx, row in enumerate(ev_rows, start=2):
+        eid = str(row.get("id") or row.get("evidence_id") or "").strip().upper()
+        stype = str(row.get("source_type") or "").strip().lower()
+        if stype == "local" and eid.startswith("E-"):
+            issues.append(LintIssue("SW3", "evidence_id_prefix_mismatch", idx, f"evidence_index.csv 第 {idx} 行 local 来源误用 `E-` 前缀: {eid}", "本地一手材料应使用 `F-` 前缀，`E-` 仅限引擎/在线检索来源"))
+        elif stype in ("engine", "web") and eid.startswith("F-"):
+            issues.append(LintIssue("SW3", "evidence_id_prefix_mismatch", idx, f"evidence_index.csv 第 {idx} 行 {stype} 来源误用 `F-` 前缀: {eid}", "引擎或在线检索来源应使用 `E-` 前缀，`F-` 仅限本地一手材料"))
+    return issues
+
+
 def lint_report(
     report_path: Path,
     run_dir: Optional[Path] = None,
     asset_type: str = "auto",
 ) -> Dict[str, Any]:
-    """Run all v3.3 report lint rules and return structured lint report dict."""
+    """Run all v3.4 report lint rules and return structured lint report dict."""
     raw_text = report_path.read_text(encoding="utf-8")
     segments = segment_markdown(raw_text)
 
@@ -1113,15 +1202,20 @@ def lint_report(
 
     hb1_issues, hb1_stats = _check_hb1_evidence_anchors(segments, run_dir, manifest)
     hard_blocks.extend(hb1_issues)
-    hard_blocks.extend(_check_hb2_status_header(segments, manifest))
+    hb2_hard, hb2_soft = _check_hb2_status_header(segments, manifest, run_dir)
+    hard_blocks.extend(hb2_hard)
+    soft_warnings.extend(hb2_soft)
     hard_blocks.extend(_check_hb3_raw_json_leak(segments))
-    hard_blocks.extend(_check_hb4_heading_hierarchy(segments, asset_type))
+    hb4_hard, hb4_soft = _check_hb4_heading_hierarchy(segments, asset_type, manifest)
+    hard_blocks.extend(hb4_hard)
+    soft_warnings.extend(hb4_soft)
     hard_blocks.extend(_check_hb5_math_and_tilde(segments))
     hb6_issues, engines_checked = _check_hb6_engine_audit(segments, run_dir)
     hard_blocks.extend(hb6_issues)
 
     soft_warnings.extend(_check_sw1_unread_negative_claims(segments, manifest))
     soft_warnings.extend(_check_sw2_table_placeholders(segments))
+    soft_warnings.extend(_check_sw3_temporal_and_id_prefix(segments, run_dir))
 
     exit_code = 2 if hard_blocks else 0
     return {

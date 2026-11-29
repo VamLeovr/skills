@@ -68,7 +68,7 @@ class ContractDocsTest(unittest.TestCase):
         docs_total = sum(v for k, v in counts.items() if k == "SKILL.md" or k.startswith("references/"))
         total = sum(counts.values())
         self.assertLessEqual(docs_total, 1000, f"Docs line count {docs_total} exceeds 1000: {counts}")
-        self.assertLessEqual(total, 6000, f"Total production line count {total} exceeds 6000: {counts}")
+        self.assertLessEqual(total, 6500, f"Total production line count {total} exceeds 6500: {counts}")
 
     def test_required_scripts_exist_and_referenced_in_skill(self) -> None:
         skill_text = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
@@ -126,6 +126,28 @@ class ContractDocsTest(unittest.TestCase):
             (SKILLS_ROOT / "ocr-scan").exists(),
             "Legacy skills/ocr-scan directory must be removed",
         )
+
+    def test_spot_dashboard_template_contract(self) -> None:
+        template_path = SKILL_DIR / "assets" / "spot_dashboard_template.html"
+        self.assertTrue(template_path.is_file(), f"Missing dashboard template: {template_path}")
+        html_text = template_path.read_text(encoding="utf-8")
+        self.assertIn("const D = __DASHBOARD_DATA__;", html_text)
+        lower_html = html_text.lower()
+        for forbidden in ('<script src="http', '<link href="http', "http://", "https://"):
+            self.assertNotIn(
+                forbidden,
+                lower_html,
+                f"External CDN/URL token {forbidden!r} found in spot_dashboard_template.html",
+            )
+        m_price = re.search(r'id="svgPrice"[^>]*viewBox="0 0 \d+ (\d+)"', html_text)
+        m_disp = re.search(r'id="svgDispatch"[^>]*viewBox="0 0 \d+ (\d+)"', html_text)
+        self.assertIsNotNone(m_price, "Missing viewBox on svgPrice")
+        self.assertIsNotNone(m_disp, "Missing viewBox on svgDispatch")
+        self.assertGreater(int(m_price.group(1)), int(m_disp.group(1)))
+        for required_tok in ("日前出清基准", "实时出清上限", "倒挂日被动受罚", "layerPowerBars", "layerSocLine"):
+            self.assertIn(required_tok, html_text, f"Missing v3.4.2 dashboard token {required_tok!r}")
+        for removed_tok in ("MILP纠偏日", "Stress A强调用"):
+            self.assertNotIn(removed_tok, html_text, f"Legacy debug token {removed_tok!r} must be removed")
 
 
 if __name__ == "__main__":

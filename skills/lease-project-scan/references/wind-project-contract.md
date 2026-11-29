@@ -39,7 +39,7 @@ Trace `风机机端及箱变 -> 35kV集电线路 -> 升压站及主变/母线 ->
 ## 6. Financing, Credit & Guarantor Rules (U5)
 
 - Reconcile shareholding, paid-in vs subscribed capital, shareholder/bank loans, prepayments/CIP vs government-fee payment proofs.
-- **U5 Rule**: Do **NOT** route wind guarantors to `dd-research`. Complete credit & guarantor reconciliation inline using **底线1** (合并 vs 单体 vs 法人征信范围拆解) and **底线2** (银行流水 vs 账面货币资金 `coverage-limited` 对账), invoking `credit-analysis` on demand for personal credit parsing.
+- **U5 Rule**: Do **NOT** route wind guarantors to `dd-research`. Complete credit & guarantor reconciliation inline using **底线1** (合并 vs 单体 vs 法人征信范围拆解) and **底线2** (银行流水 vs 账面货币资金 `coverage-limited` 对账); route enterprise PBOC credit reports and group bank-credit ledgers to `credit-analysis` on demand (producing `授信及征信明细.xlsx` and `creditbundle.json`), while personal credit reports are extracted directly by the main model per [report-contract.md](report-contract.md).
 
 ## 7. Required Report Sections (0 - 11)
 

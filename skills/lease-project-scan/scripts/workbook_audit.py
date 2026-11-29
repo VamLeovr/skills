@@ -333,7 +333,9 @@ def _audit_xls(input_path: Path) -> dict[str, Any]:
                 ctype = sheet.cell_type(r, c)
                 cval = sheet.cell_value(r, c)
                 if ctype == xlrd.XL_CELL_ERROR:
-                    error_cells.append({"sheet": sheet.name, "cell": f"{_col_letter(c + 1)}{r + 1}", "value": str(cval)})
+                    err_map = getattr(xlrd, "error_text_from_code", {})
+                    err_txt = err_map.get(cval, str(cval)) if isinstance(cval, int) else str(cval)
+                    error_cells.append({"sheet": sheet.name, "cell": f"{_col_letter(c + 1)}{r + 1}", "value": err_txt})
                 elif cval not in ("", None):
                     grid[(r + 1, c + 1)] = cval
         sheets_info.append({"sheet": sheet.name, "state": state, "max_row": sheet.nrows, "max_col": sheet.ncols, "formula_count": 0, "cached_missing_count": 0})
@@ -378,6 +380,11 @@ def run_audit(input_path: Path, out_dir: Path) -> dict[str, Any]:
     else:
         raise ValueError(f"不支持的工作簿格式：{input_path.suffix}")
 
+    error_code_counts: dict[str, int] = {}
+    for err in raw.get("error_cells", []):
+        code = str(err.get("value") or "").strip().upper() or "UNKNOWN"
+        error_code_counts[code] = error_code_counts.get(code, 0) + 1
+
     ledger_rows = raw.pop("ledger_rows", [])
     anchors = [
         {"key": "workbook_formula_count", "value": raw["formula_count"], "unit": "个", "decimals": 0, "display": f"{raw['formula_count']} 个", "section_id": "feasibility", "prose": True},
@@ -394,6 +401,7 @@ def run_audit(input_path: Path, out_dir: Path) -> dict[str, Any]:
         "engine": "workbook_audit",
         "table_file": "workbook.table.md",
         "workbook_name": input_path.name,
+        "error_code_counts": error_code_counts,
         **raw,
         "anchors": anchors,
     }
@@ -408,6 +416,18 @@ def run_audit(input_path: Path, out_dir: Path) -> dict[str, Any]:
     table_md = render_workbook_table(result)
     (out_dir / "workbook.table.md").write_text(table_md, encoding="utf-8")
     (out_dir / "workbook_audit.md").write_text(render_audit_md(result, table_md), encoding="utf-8")
+
+    if out_dir.parent.name == "modules" and (out_dir.parent.parent / "file_manifest.json").is_file():
+        try:
+            try:
+                from scripts import doc_tool
+            except ImportError:
+                import doc_tool  # type: ignore[no-redef]
+            rec_fn = getattr(doc_tool, "record_executed_module", None)
+            if callable(rec_fn):
+                rec_fn(out_dir.parent.parent, "feasibility", "ready")
+        except Exception:
+            pass
     return result
 
 
@@ -423,11 +443,14 @@ def render_workbook_table(result: dict[str, Any]) -> str:
 
 
 def render_audit_md(result: dict[str, Any], table_md: str) -> str:
+    err_counts = result.get("error_code_counts") or {}
+    err_detail = "，".join(f"{k} {v} 个" for k, v in err_counts.items()) if err_counts else "无"
     lines = [
         "# 测算工作簿事实审计摘要",
         "",
         f"- 审计对象：`{result['workbook_name']}`（格式：{result['file_format']}）",
         f"- 识别公式数：{result['formula_count']} 个（缺失缓存值：{result['cached_missing_count']} 个，占比 {result['cached_missing_ratio']:.1%}，缓存缺失标记：{result['cached_values_missing']}）",
+        f"- 错误单元格：{len(result['error_cells'])} 个（分码统计：{err_detail}）",
         f"- 审计候选项：{len(result['candidates'])} 项（以下均标记为 `candidate` 候选事实，需结合业务文本复核定性）",
         "",
         table_md.rstrip(),

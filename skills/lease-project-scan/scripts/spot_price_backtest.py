@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Physical SOC-conserving spot price backtest engine for storage projects (v3.3)."""
+"""Physical SOC-conserving spot price backtest engine for storage projects (v3.4)."""
 
 from __future__ import annotations
 
@@ -37,18 +37,21 @@ DAILY_CSV_HEADER = [
     "date", "node", "soc_start_mwh", "soc_end_mwh", "charge_mwh", "discharge_mwh",
     "charge_windows", "discharge_windows", "realized_revenue_yuan",
     "gross_discharge_revenue_yuan", "inverted_day", "incomplete_day", "solver_mode",
+    "chatter_reversals",
 ]
 
 
 def _incomplete_row(
     date_str: str, node: str, e_soc: float, raw_p: np.ndarray, chg_p: np.ndarray, dis_p: np.ndarray
 ) -> dict[str, Any]:
+    z = np.zeros(SLOTS_PER_DAY, dtype=float)
     return {
         "date": date_str, "node": node, "soc_start_mwh": round(e_soc, 4), "soc_end_mwh": round(e_soc, 4),
         "charge_mwh": 0.0, "discharge_mwh": 0.0, "charge_windows": "", "discharge_windows": "",
         "realized_revenue_yuan": 0.0, "gross_discharge_revenue_yuan": 0.0,
-        "inverted_day": False, "incomplete_day": True, "solver_mode": "carry_unchanged",
+        "inverted_day": False, "incomplete_day": True, "solver_mode": "carry_unchanged", "chatter_reversals": 0,
         "_raw_prices": raw_p, "_chg_prices": chg_p, "_dis_prices": dis_p,
+        "_p_chg": z, "_p_dis": z.copy(), "_soc": np.full(SLOTS_PER_DAY, round(e_soc, 4), dtype=float),
     }
 
 
@@ -62,13 +65,9 @@ def _parse_date(val: Any) -> dt_mod.date | None:
     if isinstance(val, dt_mod.date):
         return val
     if isinstance(val, (int, float)) and val > 20000:
-        base = dt_mod.datetime(1899, 12, 30)
-        return (base + dt_mod.timedelta(days=float(val))).date()
-    text = str(val or "").strip()
-    if not text:
-        return None
-    text = text.split(" ")[0].replace("/", "-").replace(".", "-")
-    for fmt in ("%Y-%m-%d", "%Y%m%d"):
+        return (dt_mod.datetime(1899, 12, 30) + dt_mod.timedelta(days=float(val))).date()
+    text = str(val or "").strip().replace("T", " ").split(" ")[0].replace("/", "-").replace(".", "-")
+    for fmt in ("%Y-%m-%d", "%Y%m%d") if text else ():
         try:
             return dt_mod.datetime.strptime(text, fmt).date()
         except ValueError:
@@ -78,29 +77,23 @@ def _parse_date(val: Any) -> dt_mod.date | None:
 
 def _parse_time_minutes(val: Any) -> tuple[int | None, bool]:
     """Return (minutes_from_midnight, is_2400_literal)."""
-    if isinstance(val, dt_mod.datetime):
+    if isinstance(val, (dt_mod.datetime, dt_mod.time)):
         return val.hour * 60 + val.minute, False
-    if isinstance(val, dt_mod.time):
-        return val.hour * 60 + val.minute, False
-    if isinstance(val, (int, float)) and 0 <= float(val) < 1.0001:
+    if isinstance(val, (int, float)) and not isinstance(val, bool) and 0 <= float(val) < 1.0001:
         total_min = int(round(float(val) * 1440))
-        if total_min == 1440:
-            return 1440, True
-        return total_min % 1440, False
+        return (1440, True) if total_min == 1440 else (total_min % 1440, False)
     text = str(val or "").strip()
     if not text:
         return None, False
-    if " " in text and re.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}\s+", text):
-        text = text.split()[-1]
+    if re.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}[T\s]+", text):
+        text = re.split(r"[T\s]+", text)[-1]
     m = re.match(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$", text)
     if not m:
         return None, False
     hh, mm = int(m.group(1)), int(m.group(2))
     if hh == 24 and mm == 0:
         return 1440, True
-    if 0 <= hh <= 23 and 0 <= mm <= 59:
-        return hh * 60 + mm, False
-    return None, False
+    return (hh * 60 + mm, False) if (0 <= hh <= 23 and 0 <= mm <= 59) else (None, False)
 
 
 def _parse_float(val: Any) -> float | None:
@@ -113,62 +106,92 @@ def _parse_float(val: Any) -> float | None:
         return None
 
 
-def _detect_columns(headers: list[Any]) -> dict[str, int]:
+def _extract_node_from_filename(path: Path) -> str:
+    stem = re.sub(r"\(\d+\)$", "", path.stem).strip()
+    if "_" in stem:
+        parts = [p.strip() for p in stem.split("_") if p.strip()]
+        if len(parts) >= 2:
+            if not re.fullmatch(r"(?:\d{6,14}|long|wide|da|rt|按日宽表|每日极值统计)", parts[1], re.I):
+                return parts[1]
+            if not re.fullmatch(r"(?:da|rt|日前|实时|日前电价|实时电价|日前节点电价|实时节点电价)", parts[0], re.I):
+                return parts[0]
+    cleaned = re.sub(r"^(?:日前|实时)(?:节点)?电价[-_.\s]*", "", stem)
+    cleaned = re.sub(r"[-_.\s]*(?:\d{6,14}|LONG|按日宽表)$", "", cleaned, flags=re.I).strip()
+    return cleaned or stem
+
+
+def _detect_columns(headers: list[Any], forced_role: str | None = None) -> dict[str, Any]:
     norm = [_normalize_header(h) for h in headers]
-    mapping: dict[str, int] = {}
+    mapping: dict[str, Any] = {}
+    price_words = ("电价", "价格", "price", "均价", "平均")
     for idx, h in enumerate(norm):
-        if "node" not in mapping and any(k in h for k in ("节点名称", "节点", "站点", "node")):
+        if "node" not in mapping and (any(k in h for k in ("节点名称", "站点名称", "node")) or (any(k in h for k in ("节点", "站点")) and not any(pw in h for pw in price_words))):
             mapping["node"] = idx
         elif "date" not in mapping and any(k in h for k in ("日期", "交易日", "date")):
             mapping["date"] = idx
-        elif "time" not in mapping and any(k in h for k in ("时点", "时间", "时段", "time", "slot")):
+        elif "time" not in mapping and any(k in h for k in ("时点", "时间", "时段", "time", "slot", "timestamp", "datetime")):
             mapping["time"] = idx
-        elif "da" not in mapping and ("日前" in h or h.startswith("da")):
-            mapping["da"] = idx
-        elif "rt" not in mapping and ("实时" in h or h.startswith("rt")):
-            mapping["rt"] = idx
-    if "rt" not in mapping and "da" not in mapping:
-        for idx, h in enumerate(norm):
-            if any(k in h for k in ("节点电价", "电价", "价格", "price")) and "阻塞" not in h and "电能量" not in h:
-                mapping["single"] = idx
-                break
-        if "single" not in mapping:
-            for idx, h in enumerate(norm):
-                if "电价" in h or "price" in h:
-                    mapping["single"] = idx
-                    break
+        elif forced_role is None:
+            if "da" not in mapping and ("日前" in h or h.startswith("da")):
+                mapping["da"] = idx
+            elif "rt" not in mapping and ("实时" in h or h.startswith("rt")):
+                mapping["rt"] = idx
+
+    skip_meta = {mapping.get("node"), mapping.get("date"), mapping.get("time")}
+    def _find_col(keys: tuple[str, ...], excl: tuple[str, ...] = ()) -> int | None:
+        return next((i for i, h in enumerate(norm) if i not in skip_meta and any(k in h for k in keys) and not any(e in h for e in excl)), None)
+
+    if forced_role in ("da", "rt"):
+        role_keys = ("日前", "da") if forced_role == "da" else ("实时", "rt")
+        col = _find_col(role_keys, ("阻塞",))
+        if col is None:
+            col = _find_col(("节点价格", "实时价格", "节点电价", "出清价格", "出清电价", "电价", "价格", "price"), ("阻塞", "电能量"))
+        if col is None:
+            col = _find_col(("电价", "价格", "price"))
+        if col is not None:
+            mapping[forced_role] = col
+    elif "rt" not in mapping and "da" not in mapping:
+        col = _find_col(("节点电价", "电价", "价格", "price"), ("阻塞", "电能量")) or _find_col(("电价", "价格", "price"))
+        if col is not None:
+            mapping["single"] = col
+
+    if "time" not in mapping or "date" not in mapping:
+        wide_times: list[tuple[int, int, bool]] = []
+        for idx, raw_h in enumerate(headers):
+            if idx not in {mapping.get("node"), mapping.get("date")} and (isinstance(raw_h, (dt_mod.time, dt_mod.datetime)) or (isinstance(raw_h, str) and ":" in raw_h)):
+                t_min, is_2400 = _parse_time_minutes(raw_h)
+                if t_min is not None:
+                    wide_times.append((idx, t_min, is_2400))
+        if len(wide_times) >= 2:
+            if "date" not in mapping and "time" in mapping:
+                mapping["date"] = mapping.pop("time")
+            if "date" in mapping:
+                mapping["wide_times"] = wide_times
     return mapping
 
 
-def _read_raw_tables(input_path: Path) -> list[tuple[str, list[Any], list[tuple[Any, ...]]]]:
+def _read_raw_tables(input_path: Path) -> list[tuple[str, list[Any], list[tuple[Any, ...]], bool]]:
     suffix = input_path.suffix.lower()
-    tables: list[tuple[str, list[Any], list[tuple[Any, ...]]]] = []
+    tables: list[tuple[str, list[Any], list[tuple[Any, ...]], bool]] = []
     if suffix in {".xlsx", ".xlsm"}:
         import openpyxl
-
         wb = openpyxl.load_workbook(input_path, read_only=True, data_only=True)
         try:
             for name in wb.sheetnames:
-                ws = wb[name]
-                rows_iter = ws.iter_rows(values_only=True)
+                rows_iter = wb[name].iter_rows(values_only=True)
                 header = next(rows_iter, None)
-                if not header:
-                    continue
-                rows = [r for r in rows_iter if r and any(v is not None for v in r)]
-                if rows:
-                    tables.append((name, list(header), rows))
+                if header:
+                    rows = [r for r in rows_iter if r and any(v is not None for v in r)]
+                    if rows:
+                        tables.append((name, list(header), rows, False))
         finally:
             wb.close()
     elif suffix == ".xls":
         import xlrd
-
         book = xlrd.open_workbook(str(input_path))
         for sheet in book.sheets():
-            if sheet.nrows < 2:
-                continue
-            header = sheet.row_values(0)
-            rows = [tuple(sheet.row_values(r)) for r in range(1, sheet.nrows)]
-            tables.append((sheet.name, header, rows))
+            if sheet.nrows >= 2:
+                tables.append((sheet.name, sheet.row_values(0), [tuple(sheet.row_values(r)) for r in range(1, sheet.nrows)], False))
     elif suffix == ".csv":
         raw_bytes = input_path.read_bytes()
         text = None
@@ -178,94 +201,98 @@ def _read_raw_tables(input_path: Path) -> list[tuple[str, list[Any], list[tuple[
                 break
             except UnicodeDecodeError:
                 continue
-        if text is None:
-            text = raw_bytes.decode("utf-8", errors="replace")
+        text = text if text is not None else raw_bytes.decode("utf-8", errors="replace")
         reader = list(csv.reader(text.splitlines()))
         if len(reader) >= 2:
-            tables.append((input_path.stem, reader[0], [tuple(r) for r in reader[1:] if any(r)]))
+            tables.append((input_path.stem, reader[0], [tuple(r) for r in reader[1:] if any(r)], True))
     else:
         raise ValueError(f"不支持的输入文件格式：{input_path.suffix}")
     return tables
 
 
 def _is_generic_sheet_name(name: str) -> bool:
-    return bool(re.match(r"^(sheet\d*|实时.*|日前.*|节点电价.*|\d{4}[-/]\d{1,2}[-/]\d{1,2})$", name.strip(), re.I))
+    return bool(re.match(r"^(?:sheet\d*|数据|data|实时.*|日前.*|节点电价.*|电价.*|价格.*|prices?|\d{4}[-/]\d{1,2}[-/]\d{1,2})$", name.strip(), re.I))
 
 
-def load_normalized_prices(
-    input_path: Path,
-    requested_node: str | None,
-    unit_mode: str,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _header_unit_hint(header: list[Any], cols: dict[str, Any]) -> str | None:
+    indices = [cols[k] for k in ("da", "rt", "single") if k in cols]
+    for idx in indices:
+        hs = str(header[idx] or "").lower()
+        if "元/kwh" in hs or "元/千瓦时" in hs:
+            return "yuan_per_kwh"
+        if "元/mwh" in hs or "元/兆瓦时" in hs:
+            return "yuan_per_mwh"
+    return None
+
+
+def _extract_source_records(
+    input_path: Path, forced_role: str | None = None
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, set[dt_mod.date]], dict[str, bool], dict[str, str | None]]:
     tables = _read_raw_tables(input_path)
     if not tables:
-        raise ValueError("输入文件未解析出任何有效电价表")
+        raise ValueError(f"输入文件未解析出任何有效电价表：{input_path.name}")
 
     records_by_node: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    header_unit_hint: str | None = None
+    seen_dates_by_node: dict[str, set[dt_mod.date]] = defaultdict(set)
+    explicit_flags: dict[str, bool] = {}
+    unit_hints: dict[str, str | None] = {}
 
-    for sheet_name, header, rows in tables:
-        cols = _detect_columns(header)
-        if "date" not in cols or "time" not in cols:
+    for sheet_name, header, rows, is_csv in tables:
+        cols = _detect_columns(header, forced_role=forced_role)
+        has_wide = "wide_times" in cols
+        if not has_wide and "time" not in cols:
             continue
-        for h in header:
-            hs = str(h or "").lower()
-            if "元/kwh" in hs or "元/千瓦时" in hs:
-                header_unit_hint = "yuan_per_kwh"
-            elif "元/mwh" in hs or "元/兆瓦时" in hs:
-                header_unit_hint = header_unit_hint or "yuan_per_mwh"
-
+        sheet_hint = _header_unit_hint(header, cols)
         has_node_col = "node" in cols
-        default_node = sheet_name if not _is_generic_sheet_name(sheet_name) else input_path.stem
+        use_sheet = (not is_csv) and (not _is_generic_sheet_name(sheet_name))
+        default_node = sheet_name if use_sheet else _extract_node_from_filename(input_path)
+
         for row in rows:
-            d_val = _parse_date(row[cols["date"]]) if cols["date"] < len(row) else None
-            t_min, is_2400 = _parse_time_minutes(row[cols["time"]]) if cols["time"] < len(row) else (None, False)
+            node_raw = row[cols["node"]] if (has_node_col and cols["node"] < len(row)) else None
+            node_name = str(node_raw).strip() if node_raw else default_node
+            explicit_flags[node_name] = explicit_flags.get(node_name, False) or bool(node_raw) or use_sheet
+            if sheet_hint and node_name not in unit_hints:
+                unit_hints[node_name] = sheet_hint
+
+            if has_wide:
+                d_val = _parse_date(row[cols["date"]]) if cols["date"] < len(row) else None
+                if d_val is None:
+                    continue
+                seen_dates_by_node[node_name].add(d_val)
+                role = forced_role or ("da" if ("日前" in sheet_name + input_path.stem or "DA" in (sheet_name + input_path.stem).upper()) else "rt")
+                for c_idx, t_min, is_2400 in cols["wide_times"]:
+                    val = _parse_float(row[c_idx]) if c_idx < len(row) else None
+                    if val is not None:
+                        records_by_node[node_name].append({"date": d_val, "t_min": t_min, "is_2400": is_2400, "da": val if role == "da" else None, "rt": val if role == "rt" else None})
+                continue
+
+            if "date" in cols:
+                d_val = _parse_date(row[cols["date"]]) if cols["date"] < len(row) else None
+                t_min, is_2400 = _parse_time_minutes(row[cols["time"]]) if cols["time"] < len(row) else (None, False)
+            else:
+                raw_ts = row[cols["time"]] if cols["time"] < len(row) else None
+                d_val = _parse_date(raw_ts)
+                t_min, is_2400 = _parse_time_minutes(raw_ts)
             if d_val is None or t_min is None:
                 continue
-            node_name = str(row[cols["node"]]).strip() if (has_node_col and cols["node"] < len(row) and row[cols["node"]]) else default_node
+            seen_dates_by_node[node_name].add(d_val)
+
             da_p = _parse_float(row[cols["da"]]) if ("da" in cols and cols["da"] < len(row)) else None
             rt_p = _parse_float(row[cols["rt"]]) if ("rt" in cols and cols["rt"] < len(row)) else None
             if "single" in cols and cols["single"] < len(row):
                 sp = _parse_float(row[cols["single"]])
-                h_txt = str(header[cols["single"]] or "") + sheet_name
+                h_txt = str(header[cols["single"]] or "") + sheet_name + input_path.stem
                 if "日前" in h_txt or "DA" in h_txt.upper():
                     da_p = sp
                 else:
                     rt_p = sp
-            if da_p is None and rt_p is None:
-                continue
-            records_by_node[node_name].append(
-                {
-                    "date": d_val,
-                    "t_min": t_min,
-                    "is_2400": is_2400,
-                    "da": da_p,
-                    "rt": rt_p,
-                }
-            )
+            if da_p is not None or rt_p is not None:
+                records_by_node[node_name].append({"date": d_val, "t_min": t_min, "is_2400": is_2400, "da": da_p, "rt": rt_p})
 
-    available_nodes = sorted(records_by_node.keys())
-    if not available_nodes:
-        raise ValueError("未能从输入文件中识别日期、时点及电价列")
+    return records_by_node, seen_dates_by_node, explicit_flags, unit_hints
 
-    if requested_node:
-        exact = [n for n in available_nodes if n.lower() == requested_node.lower()]
-        if len(exact) == 1:
-            selected_node = exact[0]
-        else:
-            partial = [n for n in available_nodes if requested_node.lower() in n.lower()]
-            if len(partial) == 1:
-                selected_node = partial[0]
-            else:
-                raise SystemExit(f"节点匹配失败（--node={requested_node}），可用节点：{', '.join(available_nodes)}")
-    elif len(available_nodes) > 1:
-        raise SystemExit(f"检测到多个节点，请通过 --node 指定其中之一：{', '.join(available_nodes)}")
-    else:
-        selected_node = available_nodes[0]
 
-    raw_recs = records_by_node[selected_node]
-
-    # Detect interval-ending vs interval-starting timestamps
+def _records_to_slots(raw_recs: list[dict[str, Any]]) -> tuple[dict[tuple[dt_mod.date, int], tuple[float | None, float | None]], int, bool, bool]:
     has_2400 = any(r["is_2400"] for r in raw_recs)
     has_0000 = any(r["t_min"] == 0 and not r["is_2400"] for r in raw_recs)
     has_0015 = any(r["t_min"] == 15 for r in raw_recs)
@@ -273,25 +300,19 @@ def load_normalized_prices(
     first_day_times = {r["t_min"] for r in raw_recs if r["date"] == first_date and not r["is_2400"]}
     rollover_0000 = has_0000 and has_0015 and (0 not in first_day_times)
     interval_ending = has_2400 or rollover_0000
-
-    # Group slots by calendar date; detect hourly (24-pt) vs 15-min (96-pt)
-    non_zero_minutes = {r["t_min"] % 60 for r in raw_recs}
-    is_hourly = non_zero_minutes == {0} and len(raw_recs) / max(1, len({r["date"] for r in raw_recs})) <= 25
+    is_hourly = {r["t_min"] % 60 for r in raw_recs} == {0} and len(raw_recs) / max(1, len({r["date"] for r in raw_recs})) <= 25
 
     slot_map: dict[tuple[dt_mod.date, int], tuple[float | None, float | None]] = {}
     dup_count = 0
     seen_2345_dates: set[dt_mod.date] = set()
-
     for r in raw_recs:
-        d = r["date"]
-        t_min = r["t_min"]
+        d, t_min = r["date"], r["t_min"]
         if is_hourly:
             if interval_ending:
                 hour_idx = 23 if r["is_2400"] else ((t_min // 60 - 1) if t_min > 0 else 23)
                 actual_date = (d - dt_mod.timedelta(days=1)) if (t_min == 0 and not r["is_2400"] and rollover_0000) else d
             else:
-                hour_idx = t_min // 60
-                actual_date = d
+                hour_idx, actual_date = t_min // 60, d
             slots_to_fill = [hour_idx * 4 + k for k in range(4)]
         else:
             if interval_ending:
@@ -311,231 +332,228 @@ def load_normalized_prices(
             else:
                 slot_idx, actual_date = t_min // 15, d
             slots_to_fill = [slot_idx]
-
         for s_idx in slots_to_fill:
-            if not (0 <= s_idx < SLOTS_PER_DAY):
-                continue
-            key = (actual_date, s_idx)
-            if key in slot_map:
-                dup_count += 1
-            slot_map[key] = (r["da"], r["rt"])
+            if 0 <= s_idx < SLOTS_PER_DAY:
+                key = (actual_date, s_idx)
+                dup_count += int(key in slot_map)
+                slot_map[key] = (r["da"], r["rt"])
+    return slot_map, dup_count, interval_ending, is_hourly
 
-    all_dates = sorted({d for d, _ in slot_map})
-    min_date, max_date = all_dates[0], all_dates[-1]
 
-    # Unit auto-detection and conversion to yuan/MWh
-    all_prices = [p for pair in slot_map.values() for p in pair if p is not None and p != 0.0]
+def _resolve_unit_scale(slot_vals: dict[tuple[dt_mod.date, int], tuple[float | None, float | None]], hint: str | None, unit_mode: str) -> tuple[str, float]:
+    all_prices = [p for pair in slot_vals.values() for p in pair if p is not None and p != 0.0]
     median_p = float(np.median(np.abs(all_prices))) if all_prices else 0.0
-    if unit_mode == "auto":
-        detected_unit = header_unit_hint or ("yuan_per_kwh" if 0 < median_p <= 10.0 else "yuan_per_mwh")
+    detected = (hint or ("yuan_per_kwh" if 0 < median_p <= 10.0 else "yuan_per_mwh")) if unit_mode == "auto" else unit_mode
+    return detected, (1000.0 if detected == "yuan_per_kwh" else 1.0)
+
+
+def _select_node(available_nodes: list[str], requested_node: str | None) -> str:
+    if not available_nodes:
+        raise ValueError("未能从输入文件中识别日期、时点及电价列")
+    if requested_node:
+        for group in ([n for n in available_nodes if n.lower() == requested_node.lower()], [n for n in available_nodes if requested_node.lower() in n.lower()]):
+            if len(group) == 1:
+                return group[0]
+        raise SystemExit(f"节点匹配失败（--node={requested_node}），可用节点：{', '.join(available_nodes)}")
+    if len(available_nodes) > 1:
+        raise SystemExit(f"检测到多个节点，请通过 --node 指定其中之一：{', '.join(available_nodes)}")
+    return available_nodes[0]
+
+
+def load_normalized_prices(
+    input_path: Path | None,
+    requested_node: str | None,
+    unit_mode: str,
+    da_input_path: Path | None = None,
+    rt_input_path: Path | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    has_single, has_dual = input_path is not None, (da_input_path is not None or rt_input_path is not None)
+    if has_single == has_dual:
+        raise ValueError("必须二选一指定：--input 单文件，或 --da-input / --rt-input 双文件，不可同时指定或全空")
+
+    slot_map: dict[tuple[dt_mod.date, int], tuple[float | None, float | None]] = {}
+    all_seen_dates: set[dt_mod.date] = set()
+    dup_count, interval_ending, da_hourly, rt_hourly = 0, False, False, False
+    detected_unit, scale_out = "yuan_per_mwh", 1.0
+
+    if has_single and input_path is not None:
+        recs_map, seen_map, _, hints = _extract_source_records(input_path, None)
+        available_nodes = sorted(recs_map.keys())
+        selected_node = _select_node(available_nodes, requested_node)
+        raw_slots, dup_count, interval_ending, is_hourly = _records_to_slots(recs_map[selected_node])
+        detected_unit, scale_out = _resolve_unit_scale(raw_slots, hints.get(selected_node), unit_mode)
+        slot_map = {k: (v[0] * scale_out if v[0] is not None else None, v[1] * scale_out if v[1] is not None else None) for k, v in raw_slots.items()}
+        all_seen_dates = seen_map.get(selected_node, set())
+        da_hourly = rt_hourly = is_hourly
     else:
-        detected_unit = unit_mode
-    scale = 1000.0 if detected_unit == "yuan_per_kwh" else 1.0
+        da_recs, da_seen, da_exp, da_hints = _extract_source_records(da_input_path, "da") if da_input_path else ({}, {}, {}, {})
+        rt_recs, rt_seen, rt_exp, rt_hints = _extract_source_records(rt_input_path, "rt") if rt_input_path else ({}, {}, {}, {})
+        da_nodes, rt_nodes = sorted(da_recs.keys()), sorted(rt_recs.keys())
+        if len(da_nodes) == 1 and len(rt_nodes) == 1 and da_nodes[0] != rt_nodes[0] and not requested_node and not da_exp.get(da_nodes[0]) and not rt_exp.get(rt_nodes[0]):
+            rt_recs = {da_nodes[0]: rt_recs[rt_nodes[0]]}
+            rt_seen = {da_nodes[0]: rt_seen[rt_nodes[0]]}
+            rt_hints = {da_nodes[0]: rt_hints.get(rt_nodes[0])}
+            rt_nodes = [da_nodes[0]]
+        available_nodes = sorted(set(da_nodes) | set(rt_nodes))
+        selected_node = _select_node(available_nodes, requested_node)
+
+        side_scaled: dict[str, dict[tuple[dt_mod.date, int], float]] = {"da": {}, "rt": {}}
+        for role, r_map, s_map, h_map in (("da", da_recs, da_seen, da_hints), ("rt", rt_recs, rt_seen, rt_hints)):
+            if selected_node not in r_map:
+                continue
+            raw_s, d_cnt, ie_flag, h_flag = _records_to_slots(r_map[selected_node])
+            det_u, sc = _resolve_unit_scale(raw_s, h_map.get(selected_node), unit_mode)
+            if role == "da" or selected_node not in da_recs:
+                detected_unit, scale_out = det_u, sc
+            dup_count += d_cnt
+            interval_ending = interval_ending or ie_flag
+            if role == "da":
+                da_hourly = h_flag
+            else:
+                rt_hourly = h_flag
+            idx_r = 0 if role == "da" else 1
+            side_scaled[role] = {k: v[idx_r] * sc for k, v in raw_s.items() if v[idx_r] is not None}
+            all_seen_dates |= s_map.get(selected_node, set())
+        for key in set(side_scaled["da"]) | set(side_scaled["rt"]):
+            slot_map[key] = (side_scaled["da"].get(key), side_scaled["rt"].get(key))
+
+    if not slot_map:
+        raise ValueError("未能从输入文件中识别有效电价记录")
+    all_dates = sorted({d for d, _ in slot_map} | all_seen_dates)
+    min_date, max_date = all_dates[0], all_dates[-1]
 
     days_data: list[dict[str, Any]] = []
     has_da_any = any(v[0] is not None for v in slot_map.values())
     has_rt_any = any(v[1] is not None for v in slot_map.values())
-    da_upsampled = False
+    da_upsampled = bool(da_hourly and has_da_any)
+    rt_upsampled = bool(rt_hourly and has_rt_any)
 
     cur = min_date
     while cur <= max_date:
-        da_arr: list[float | None] = []
-        rt_arr: list[float | None] = []
-        for s in range(SLOTS_PER_DAY):
-            da_v, rt_v = slot_map.get((cur, s), (None, None))
-            da_arr.append(da_v * scale if da_v is not None else None)
-            rt_arr.append(rt_v * scale if rt_v is not None else None)
-
-        # Handle case where DA is hourly inside a 96-slot RT dataset
-        da_non_null = [i for i, v in enumerate(da_arr) if v is not None]
-        if has_da_any and len(da_non_null) == 24 and all(i % 4 == 0 for i in da_non_null):
-            da_upsampled = True
-            for h in range(24):
-                v = da_arr[h * 4]
-                for k in range(1, 4):
-                    da_arr[h * 4 + k] = v
-
-        da_complete = has_da_any and all(v is not None for v in da_arr)
-        rt_complete = has_rt_any and all(v is not None for v in rt_arr)
-        is_complete = (da_complete if has_da_any else True) and (rt_complete if has_rt_any else True)
-        days_data.append(
-            {
-                "date": cur.isoformat(),
-                "da": np.array([v if v is not None else 0.0 for v in da_arr], dtype=float) if has_da_any else None,
-                "rt": np.array([v if v is not None else 0.0 for v in rt_arr], dtype=float) if has_rt_any else None,
-                "incomplete": not is_complete,
-            }
-        )
+        da_arr = [slot_map.get((cur, s), (None, None))[0] for s in range(SLOTS_PER_DAY)]
+        rt_arr = [slot_map.get((cur, s), (None, None))[1] for s in range(SLOTS_PER_DAY)]
+        for has_side, arr, side in ((has_da_any, da_arr, "da"), (has_rt_any, rt_arr, "rt")):
+            non_null = [i for i, v in enumerate(arr) if v is not None]
+            if has_side and len(non_null) == 24 and all(i % 4 == 0 for i in non_null):
+                if side == "da":
+                    da_upsampled = True
+                else:
+                    rt_upsampled = True
+                for h in range(24):
+                    arr[h * 4 + 1 : h * 4 + 4] = [arr[h * 4]] * 3
+        is_complete = (not has_da_any or all(v is not None for v in da_arr)) and (not has_rt_any or all(v is not None for v in rt_arr))
+        days_data.append({
+            "date": cur.isoformat(),
+            "da": np.array([v if v is not None else 0.0 for v in da_arr], dtype=float) if has_da_any else None,
+            "rt": np.array([v if v is not None else 0.0 for v in rt_arr], dtype=float) if has_rt_any else None,
+            "_da_opt": da_arr if has_da_any else None, "_rt_opt": rt_arr if has_rt_any else None,
+            "incomplete": not is_complete,
+        })
         cur += dt_mod.timedelta(days=1)
 
-    if is_hourly and has_da_any:
-        da_upsampled = True
-
     quality = {
-        "node": selected_node,
-        "available_nodes": available_nodes,
-        "date_start": min_date.isoformat(),
-        "date_end": max_date.isoformat(),
-        "calendar_days": len(days_data),
-        "valid_complete_days": sum(1 for d in days_data if not d["incomplete"]),
-        "incomplete_days": [d["date"] for d in days_data if d["incomplete"]],
-        "duplicate_slots_removed": dup_count,
-        "has_da": has_da_any,
-        "has_rt": has_rt_any,
-        "interval_ending_normalized": interval_ending,
-        "da_upsampled_from_hourly": da_upsampled,
-        "detected_unit": detected_unit,
-        "unit_scale_to_mwh": scale,
+        "node": selected_node, "available_nodes": available_nodes,
+        "date_start": min_date.isoformat(), "date_end": max_date.isoformat(),
+        "calendar_days": len(days_data), "valid_complete_days": sum(1 for d in days_data if not d["incomplete"]),
+        "incomplete_days": [d["date"] for d in days_data if d["incomplete"]], "duplicate_slots_removed": dup_count,
+        "has_da": has_da_any, "has_rt": has_rt_any, "interval_ending_normalized": interval_ending,
+        "da_upsampled_from_hourly": da_upsampled, "rt_upsampled_from_hourly": rt_upsampled,
+        "detected_unit": detected_unit, "unit_scale_to_mwh": scale_out,
     }
     return quality, days_data
 
 
-def _effective_prices(
-    raw_prices: np.ndarray,
-    params: dict[str, Any],
-) -> tuple[np.ndarray, np.ndarray]:
-    loss_rate = params.get("charge_loss_rate", 0.0)
-    chg_surcharge = params.get("charge_surcharge", 0.0)
-    dis_adder = params.get("discharge_adder", 0.0)
-    return raw_prices * (1.0 + loss_rate) + chg_surcharge, raw_prices + dis_adder
+def _effective_prices(raw_prices: np.ndarray, params: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    chg_loss, dis_loss = float(params.get("charge_loss_rate", 0.0)), float(params.get("discharge_loss_rate", 0.0))
+    return raw_prices * (1.0 + chg_loss) + float(params.get("charge_surcharge", 0.0)), raw_prices * (1.0 - dis_loss) + float(params.get("discharge_adder", 0.0))
 
 
 def _solve_day_lp(
-    chg_prices: np.ndarray,
-    dis_prices: np.ndarray,
-    e_start: float,
-    p_max: float,
-    e_max: float,
-    eta_c: float,
-    eta_d: float,
-    max_daily_cycles: float,
-    c_deg: float,
-    v_term: float,
-    daily_reset: bool,
-    force_exact_one_cycle: bool = False,
-    fixed_e_end: float | None = None,
-    force_milp: bool = False,
+    chg_prices: np.ndarray, dis_prices: np.ndarray, e_start: float, p_max: float, e_max: float,
+    eta_c: float, eta_d: float, max_daily_cycles: float, c_deg: float, v_term: float, daily_reset: bool,
+    force_exact_one_cycle: bool = False, fixed_e_end: float | None = None, force_milp: bool = False,
+    no_negative_discharge: bool = True, p_chg_ub: np.ndarray | None = None, p_dis_ub: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, str]:
     try:
         from scipy.optimize import Bounds, LinearConstraint, linprog, milp
-        has_scipy = True
     except ImportError:
-        has_scipy = False
-
-    if not has_scipy:
         return _numpy_dp_fallback(
-            chg_prices,
-            dis_prices,
-            e_start,
-            p_max,
-            e_max,
-            eta_c,
-            eta_d,
-            max_daily_cycles,
-            c_deg,
-            v_term,
-            daily_reset,
-            force_exact_one_cycle=force_exact_one_cycle,
-            fixed_e_end=fixed_e_end,
+            chg_prices, dis_prices, e_start, p_max, e_max, eta_c, eta_d, max_daily_cycles, c_deg, v_term,
+            daily_reset, force_exact_one_cycle=force_exact_one_cycle, fixed_e_end=fixed_e_end,
+            no_negative_discharge=no_negative_discharge, p_chg_ub=p_chg_ub, p_dis_ub=p_dis_ub,
         )
 
     n = SLOTS_PER_DAY
     tri = np.tril(np.ones((n, n), dtype=float))
     a_soc = np.hstack([tri * (DT_HOURS * eta_c), -tri * (DT_HOURS / eta_d)])
-    b_soc_hi = np.full(n, e_max - e_start, dtype=float)
-    b_soc_lo = np.full(n, e_start, dtype=float)
-
-    a_ub_rows = [a_soc, -a_soc]
-    b_ub_parts = [b_soc_hi, b_soc_lo]
-
-    # Battery-side discharge energy cap: sum(p_dis * dt / eta_d) <= max_daily_cycles * e_max
     cyc_row = np.zeros((1, 2 * n), dtype=float)
     cyc_row[0, n:] = DT_HOURS / eta_d
-    a_ub_rows.append(cyc_row)
-    b_ub_parts.append(np.array([max_daily_cycles * e_max], dtype=float))
+    a_ub = np.vstack([a_soc, -a_soc, cyc_row])
+    b_ub = np.concatenate([np.full(n, e_max - e_start), np.full(n, e_start), np.array([max_daily_cycles * e_max])])
 
     a_eq_rows: list[np.ndarray] = []
     b_eq_vals: list[float] = []
     if fixed_e_end is not None:
-        a_eq_rows.append(a_soc[n - 1 : n, :])
-        b_eq_vals.append(fixed_e_end - e_start)
+        a_eq_rows.append(a_soc[n - 1 : n, :]); b_eq_vals.append(fixed_e_end - e_start)
     elif daily_reset or force_exact_one_cycle:
-        a_eq_rows.append(a_soc[n - 1 : n, :])
-        b_eq_vals.append(-e_start)
+        a_eq_rows.append(a_soc[n - 1 : n, :]); b_eq_vals.append(-e_start)
     if force_exact_one_cycle:
-        a_eq_rows.append(cyc_row)
-        b_eq_vals.append(e_max)
-
-    a_ub = np.vstack(a_ub_rows)
-    b_ub = np.concatenate(b_ub_parts)
+        a_eq_rows.append(cyc_row); b_eq_vals.append(e_max)
     a_eq = np.vstack(a_eq_rows) if a_eq_rows else None
     b_eq = np.array(b_eq_vals, dtype=float) if b_eq_vals else None
 
-    c_chg = (chg_prices - v_term * eta_c) * DT_HOURS
-    c_dis = (-dis_prices + c_deg + v_term / eta_d) * DT_HOURS
-    c_vec = np.concatenate([c_chg, c_dis])
+    c_vec = np.concatenate([(chg_prices - v_term * eta_c) * DT_HOURS, (-dis_prices + c_deg + v_term / eta_d) * DT_HOURS])
+    if force_exact_one_cycle:
+        chg_ub_vec, dis_ub_vec = np.full(n, p_max, dtype=float), np.full(n, p_max, dtype=float)
+    else:
+        chg_ub_vec = np.minimum(p_max, np.asarray(p_chg_ub, dtype=float)) if p_chg_ub is not None else np.full(n, p_max, dtype=float)
+        dis_ub_vec = np.minimum(p_max, np.asarray(p_dis_ub, dtype=float)) if p_dis_ub is not None else (
+            np.where(dis_prices <= 0.0, 0.0, p_max) if no_negative_discharge else np.full(n, p_max, dtype=float)
+        )
+    lp_bounds = [(0.0, float(chg_ub_vec[t])) for t in range(n)] + [(0.0, float(dis_ub_vec[t])) for t in range(n)]
 
-    p_chg = np.zeros(n)
-    p_dis = np.zeros(n)
+    p_chg, p_dis = np.zeros(n), np.zeros(n)
     need_milp = force_milp
     if not force_milp:
-        res = linprog(c_vec, A_ub=a_ub, b_ub=b_ub, A_eq=a_eq, b_eq=b_eq, bounds=(0.0, p_max), method="highs")
+        res = linprog(c_vec, A_ub=a_ub, b_ub=b_ub, A_eq=a_eq, b_eq=b_eq, bounds=lp_bounds, method="highs")
         if not res.success:
             return np.zeros(n), np.zeros(n), "highs_lp_infeasible"
-        p_chg = np.maximum(0.0, res.x[:n])
-        p_dis = np.maximum(0.0, res.x[n:])
+        p_chg, p_dis = np.maximum(0.0, res.x[:n]), np.maximum(0.0, res.x[n:])
         need_milp = bool(np.any((p_chg > 1e-6) & (p_dis > 1e-6)))
 
     if need_milp:
-        c_milp = np.concatenate([c_vec, np.zeros(n, dtype=float)])
-        integrality = np.concatenate([np.zeros(2 * n), np.ones(n)])
-        lb = np.zeros(3 * n, dtype=float)
-        ub = np.concatenate([np.full(2 * n, p_max), np.ones(n)])
-
+        eye, z_n = np.eye(n, dtype=float), np.zeros((n, n), dtype=float)
         constraints = [
-            LinearConstraint(np.hstack([a_soc, np.zeros((n, n))]), -e_start, e_max - e_start),
+            LinearConstraint(np.hstack([a_soc, z_n]), -e_start, e_max - e_start),
             LinearConstraint(np.hstack([cyc_row, np.zeros((1, n))]), -np.inf, max_daily_cycles * e_max),
+            LinearConstraint(np.hstack([eye, z_n, -np.diag(chg_ub_vec)]), -np.inf, 0.0),
+            LinearConstraint(np.hstack([z_n, eye, np.diag(dis_ub_vec)]), -np.inf, dis_ub_vec),
         ]
-        eye = np.eye(n, dtype=float)
-        z_n = np.zeros((n, n), dtype=float)
-        constraints.append(LinearConstraint(np.hstack([eye, z_n, -p_max * eye]), -np.inf, 0.0))
-        constraints.append(LinearConstraint(np.hstack([z_n, eye, p_max * eye]), -np.inf, p_max))
         if fixed_e_end is not None:
             constraints.append(LinearConstraint(np.hstack([a_soc[n - 1 : n, :], np.zeros((1, n))]), fixed_e_end - e_start, fixed_e_end - e_start))
         elif daily_reset or force_exact_one_cycle:
             constraints.append(LinearConstraint(np.hstack([a_soc[n - 1 : n, :], np.zeros((1, n))]), -e_start, -e_start))
         if force_exact_one_cycle:
             constraints.append(LinearConstraint(np.hstack([cyc_row, np.zeros((1, n))]), e_max, e_max))
-
-        m_res = milp(c=c_milp, integrality=integrality, bounds=Bounds(lb, ub), constraints=constraints)
+        ub = np.concatenate([chg_ub_vec, dis_ub_vec, np.ones(n)])
+        m_res = milp(c=np.concatenate([c_vec, np.zeros(n)]), integrality=np.concatenate([np.zeros(2 * n), np.ones(n)]), bounds=Bounds(np.zeros(3 * n), ub), constraints=constraints)
         if m_res.success:
             return np.maximum(0.0, m_res.x[:n]), np.maximum(0.0, m_res.x[n : 2 * n]), "highs_milp"
     return p_chg, p_dis, "highs_lp"
 
 
 def _numpy_dp_fallback(
-    chg_prices: np.ndarray,
-    dis_prices: np.ndarray,
-    e_start: float,
-    p_max: float,
-    e_max: float,
-    eta_c: float,
-    eta_d: float,
-    max_daily_cycles: float,
-    c_deg: float,
-    v_term: float,
-    daily_reset: bool,
-    force_exact_one_cycle: bool = False,
-    fixed_e_end: float | None = None,
+    chg_prices: np.ndarray, dis_prices: np.ndarray, e_start: float, p_max: float, e_max: float,
+    eta_c: float, eta_d: float, max_daily_cycles: float, c_deg: float, v_term: float, daily_reset: bool,
+    force_exact_one_cycle: bool = False, fixed_e_end: float | None = None, no_negative_discharge: bool = True,
+    p_chg_ub: np.ndarray | None = None, p_dis_ub: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, str]:
     zeros = np.zeros(SLOTS_PER_DAY, dtype=float)
     if e_max <= 1e-9 or p_max <= 1e-9:
         return zeros, zeros, ("numpy_dp_infeasible" if force_exact_one_cycle else "numpy_dp_fallback")
 
     eff_cycles = 1.0 if force_exact_one_cycle else max(0.0, float(max_daily_cycles))
-    phys_max_cycles = (SLOTS_PER_DAY * p_max * DT_HOURS / eta_d) / e_max
-    eff_cap_cycles = 1.0 if force_exact_one_cycle else min(eff_cycles, phys_max_cycles)
-
+    eff_cap_cycles = 1.0 if force_exact_one_cycle else min(eff_cycles, (SLOTS_PER_DAY * p_max * DT_HOURS / eta_d) / e_max)
     n_soc = 40
     slot_min_e = p_max * DT_HOURS * min(eta_c, 1.0 / eta_d)
     if slot_min_e < e_max / n_soc:
@@ -553,49 +571,48 @@ def _numpy_dp_fallback(
     if force_exact_one_cycle and (max_chg_k == 0 or max_dis_k == 0):
         return zeros, zeros, "numpy_dp_infeasible"
 
-    n_s, n_c = n_soc + 1, cap_steps + 1
-    neg_inf = -1e18
-    dp = np.full((n_s, n_c), neg_inf, dtype=float)
-    actions = np.zeros((SLOTS_PER_DAY, n_s, n_c), dtype=np.int16)
-    start_s = int(round(max(0.0, min(e_max, e_start)) / step_e))
-    dp[start_s, 0] = 0.0
+    if force_exact_one_cycle:
+        chg_ub_vec, dis_ub_vec = np.full(SLOTS_PER_DAY, p_max, dtype=float), np.full(SLOTS_PER_DAY, p_max, dtype=float)
+    else:
+        chg_ub_vec = np.minimum(p_max, np.asarray(p_chg_ub, dtype=float)) if p_chg_ub is not None else np.full(SLOTS_PER_DAY, p_max, dtype=float)
+        dis_ub_vec = np.minimum(p_max, np.asarray(p_dis_ub, dtype=float)) if p_dis_ub is not None else (
+            np.where(dis_prices <= 0.0, 0.0, p_max) if no_negative_discharge else np.full(SLOTS_PER_DAY, p_max, dtype=float)
+        )
 
+    n_s, n_c = n_soc + 1, cap_steps + 1
+    dp = np.full((n_s, n_c), -1e18, dtype=float)
+    actions = np.zeros((SLOTS_PER_DAY, n_s, n_c), dtype=np.int16)
+    dp[int(round(max(0.0, min(e_max, e_start)) / step_e)), 0] = 0.0
     max_k_dis = min(max_dis_k, cap_steps)
+
     for t in range(SLOTS_PER_DAY):
-        pc_step = float(chg_prices[t]) * step_e / eta_c
-        pd_step = (float(dis_prices[t]) - c_deg) * step_e * eta_d
-        dp_next = dp.copy()
-        act_t = np.zeros((n_s, n_c), dtype=np.int16)
-        for d in range(1, max_chg_k + 1):
-            src = dp[: n_s - d, :]
-            cand = src - d * pc_step
+        pc_step, pd_step = float(chg_prices[t]) * step_e / eta_c, (float(dis_prices[t]) - c_deg) * step_e * eta_d
+        dp_next, act_t = dp.copy(), np.zeros((n_s, n_c), dtype=np.int16)
+        c_lim_k = min(max_chg_k, int(math.floor(float(chg_ub_vec[t]) * DT_HOURS * eta_c / step_e + 1e-9)))
+        for d in range(1, c_lim_k + 1):
+            src, cand = dp[: n_s - d, :], dp[: n_s - d, :] - d * pc_step
             better = (src > -1e17) & (cand > dp_next[d:, :])
             if np.any(better):
                 dp_next[d:, :] = np.where(better, cand, dp_next[d:, :])
                 act_t[d:, :] = np.where(better, d, act_t[d:, :])
-        for k in range(1, max_k_dis + 1):
-            src = dp[k:, : n_c - k]
-            cand = src + k * pd_step
+        d_lim_k = min(max_k_dis, int(math.floor(float(dis_ub_vec[t]) * DT_HOURS / eta_d / step_e + 1e-9)))
+        for k in range(1, d_lim_k + 1):
+            src, cand = dp[k:, : n_c - k], dp[k:, : n_c - k] + k * pd_step
             better = (src > -1e17) & (cand > dp_next[: n_s - k, k:])
             if np.any(better):
                 dp_next[: n_s - k, k:] = np.where(better, cand, dp_next[: n_s - k, k:])
                 act_t[: n_s - k, k:] = np.where(better, -k, act_t[: n_s - k, k:])
-        dp = dp_next
-        actions[t] = act_t
+        dp, actions[t] = dp_next, act_t
 
     if force_exact_one_cycle:
         if dp[0, n_soc] <= -1e17:
             return zeros, zeros, "numpy_dp_infeasible"
         cur_s, cur_c = 0, n_soc
-    elif fixed_e_end is not None:
-        end_s = int(round(max(0.0, min(e_max, fixed_e_end)) / step_e))
+    elif fixed_e_end is not None or daily_reset:
+        end_s = int(round(max(0.0, min(e_max, fixed_e_end)) / step_e)) if fixed_e_end is not None else 0
         if float(np.max(dp[end_s, :])) <= -1e17:
             return zeros, zeros, "numpy_dp_infeasible"
         cur_s, cur_c = end_s, int(np.argmax(dp[end_s, :]))
-    elif daily_reset:
-        if float(np.max(dp[0, :])) <= -1e17:
-            return zeros, zeros, "numpy_dp_infeasible"
-        cur_s, cur_c = 0, int(np.argmax(dp[0, :]))
     else:
         scores = dp + (v_term * (np.arange(n_s, dtype=float) * step_e))[:, None]
         flat_idx = int(np.argmax(scores))
@@ -603,18 +620,14 @@ def _numpy_dp_fallback(
             return zeros, zeros, "numpy_dp_infeasible"
         cur_s, cur_c = divmod(flat_idx, n_c)
 
-    p_chg = np.zeros(SLOTS_PER_DAY, dtype=float)
-    p_dis = np.zeros(SLOTS_PER_DAY, dtype=float)
+    p_chg, p_dis = np.zeros(SLOTS_PER_DAY, dtype=float), np.zeros(SLOTS_PER_DAY, dtype=float)
     for t in range(SLOTS_PER_DAY - 1, -1, -1):
         d = int(actions[t, cur_s, cur_c])
         if d > 0:
-            p_chg[t] = (d * step_e) / (DT_HOURS * eta_c)
-            cur_s -= d
+            p_chg[t] = (d * step_e) / (DT_HOURS * eta_c); cur_s -= d
         elif d < 0:
             k = -d
-            p_dis[t] = (k * step_e * eta_d) / DT_HOURS
-            cur_s += k
-            cur_c -= k
+            p_dis[t] = (k * step_e * eta_d) / DT_HOURS; cur_s += k; cur_c -= k
     return p_chg, p_dis, "numpy_dp_fallback"
 
 
@@ -628,225 +641,214 @@ def _slots_to_windows(powers: np.ndarray) -> str:
         if idx == prev + 1:
             prev = idx
         else:
-            ranges.append((start, prev))
-            start = prev = idx
+            ranges.append((start, prev)); start = prev = idx
     ranges.append((start, prev))
-
-    def fmt(s: int) -> str:
-        m = s * 15
-        return f"{m // 60:02d}:{m % 60:02d}"
-
+    fmt = lambda s: f"{(s * 15) // 60:02d}:{(s * 15) % 60:02d}"
     return "; ".join(f"{fmt(a)}-{fmt(b + 1)}" for a, b in ranges)
 
 
+def _count_chatter_reversals(p_chg: np.ndarray, p_dis: np.ndarray, tol: float = 1e-6) -> int:
+    """Count rapid back-and-forth chatter oscillations (e.g. chg -> brief dis <= 30m -> chg), ignoring normal valley-peak transitions."""
+    states = [1 if (p_chg[t] > tol and p_dis[t] <= tol) else (-1 if (p_dis[t] > tol and p_chg[t] <= tol) else 0) for t in range(len(p_chg))]
+    runs: list[tuple[int, int, int]] = []
+    i, n = 0, len(states)
+    while i < n:
+        if states[i] == 0:
+            i += 1
+            continue
+        sgn, j = states[i], i
+        while j + 1 < n and states[j + 1] == sgn:
+            j += 1
+        runs.append((sgn, i, j))
+        i = j + 1
+    chatter = 0
+    for k in range(1, len(runs) - 1):
+        prev_s, _, prev_end = runs[k - 1]
+        cur_s, cur_start, cur_end = runs[k]
+        next_s, next_start, _ = runs[k + 1]
+        if prev_s == next_s and cur_s == -prev_s and (cur_end - cur_start + 1) <= 2 and (cur_start - prev_end - 1) <= 1 and (next_start - cur_end - 1) <= 1:
+            chatter += 1
+    return chatter
+
+
+def _parse_c1_months(spec: str) -> set[int]:
+    s = (spec or "").strip().lower()
+    if s == "all":
+        return set(range(1, 13))
+    parts = [p.strip() for p in s.split(",") if p.strip()]
+    if not parts:
+        raise ValueError(f"--c1-months 格式无效：{spec!r}（应为 1-12 逗号分隔或 all）")
+    out: set[int] = set()
+    for p in parts:
+        if not p.isdigit() or not (1 <= int(p) <= 12):
+            raise ValueError(f"--c1-months 包含非法月份：{p!r}（范围 1-12）")
+        out.add(int(p))
+    return out
+
+
+def _parse_c1_hours(spec: str) -> tuple[int, int]:
+    m = re.match(r"^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$", spec or "")
+    if not m:
+        raise ValueError(f"--c1-hours 格式无效：{spec!r}（应为 H1-H2，如 10-22）")
+    h1, h2 = int(m.group(1)), int(m.group(2))
+    if not (0 <= h1 < h2 <= 24):
+        raise ValueError(f"--c1-hours 区间越界：{spec!r}（需满足 0 <= H1 < H2 <= 24）")
+    return h1, h2
+
+
+def _build_day_power_bounds(
+    day_date: str, p_max: float, dis_prices: np.ndarray, no_negative_discharge: bool,
+    c1_limits: dict[str, Any] | None, enforce_months: set[int], slot_range: tuple[int, int],
+) -> tuple[np.ndarray, np.ndarray]:
+    chg_ub = np.full(SLOTS_PER_DAY, p_max, dtype=float)
+    dis_ub = np.where(dis_prices <= 0.0, 0.0, p_max) if no_negative_discharge else np.full(SLOTS_PER_DAY, p_max, dtype=float)
+    if c1_limits and c1_limits.get("enforced_in_lp") and int(day_date[5:7]) in enforce_months:
+        s0, s1 = slot_range
+        if c1_limits.get("charge_binding") and c1_limits.get("charge_limit_mw") is not None:
+            chg_ub[s0:s1] = np.minimum(chg_ub[s0:s1], float(c1_limits["charge_limit_mw"]))
+        if c1_limits.get("discharge_binding") and c1_limits.get("discharge_limit_mw") is not None:
+            dis_ub[s0:s1] = np.minimum(dis_ub[s0:s1], float(c1_limits["discharge_limit_mw"]))
+    return chg_ub, dis_ub
+
+
 def _evaluate_day_metrics(
-    date_str: str,
-    node: str,
-    e_start: float,
-    p_chg: np.ndarray,
-    p_dis: np.ndarray,
-    chg_prices: np.ndarray,
-    dis_prices: np.ndarray,
-    p_max: float,
-    e_max: float,
-    eta_c: float,
-    eta_d: float,
-    c_deg: float,
-    mode: str,
-    raw_prices: np.ndarray,
-    params: dict[str, Any],
+    date_str: str, node: str, e_start: float, p_chg: np.ndarray, p_dis: np.ndarray,
+    chg_prices: np.ndarray, dis_prices: np.ndarray, p_max: float, e_max: float,
+    eta_c: float, eta_d: float, c_deg: float, mode: str, raw_prices: np.ndarray, params: dict[str, Any],
 ) -> tuple[dict[str, Any], float, int]:
-    soc_cur = e_start
-    violations = 0
+    soc_cur, soc_arr, violations = e_start, np.zeros(SLOTS_PER_DAY, dtype=float), 0
     for t in range(SLOTS_PER_DAY):
         if p_dis[t] * DT_HOURS > soc_cur * eta_d + 1e-5:
             violations += 1
         soc_cur = soc_cur + p_chg[t] * DT_HOURS * eta_c - p_dis[t] * DT_HOURS / eta_d
         if soc_cur < -1e-5 or soc_cur > e_max + 1e-5:
             violations += 1
+        soc_arr[t] = max(0.0, min(e_max, soc_cur))
     soc_end = max(0.0, min(e_max, soc_cur))
 
-    chg_mwh = float(np.sum(p_chg) * DT_HOURS)
-    dis_mwh = float(np.sum(p_dis) * DT_HOURS)
+    chg_mwh, dis_mwh = float(np.sum(p_chg) * DT_HOURS), float(np.sum(p_dis) * DT_HOURS)
     gross_dis_rev = float(np.sum(dis_prices * p_dis) * DT_HOURS)
     realized_rev = float(np.sum((dis_prices * p_dis - chg_prices * p_chg - c_deg * p_dis) * DT_HOURS))
-
-    # Inverted/skipped day: optimal dispatch skipped cycling on this day (zero charge & zero discharge)
-    is_inverted = (chg_mwh < 1e-6) and (dis_mwh < 1e-6)
+    rev_cnt = _count_chatter_reversals(p_chg, p_dis)
 
     row = {
-        "date": date_str,
-        "node": node,
-        "soc_start_mwh": round(e_start, 4),
-        "soc_end_mwh": round(soc_end, 4),
-        "charge_mwh": round(chg_mwh, 4),
-        "discharge_mwh": round(dis_mwh, 4),
-        "charge_windows": _slots_to_windows(p_chg),
-        "discharge_windows": _slots_to_windows(p_dis),
-        "realized_revenue_yuan": round(realized_rev, 2),
-        "gross_discharge_revenue_yuan": round(gross_dis_rev, 2),
-        "inverted_day": is_inverted,
-        "incomplete_day": False,
-        "solver_mode": mode,
-        "_raw_prices": raw_prices,
-        "_chg_prices": chg_prices,
-        "_dis_prices": dis_prices,
+        "date": date_str, "node": node, "soc_start_mwh": round(e_start, 4), "soc_end_mwh": round(soc_end, 4),
+        "charge_mwh": round(chg_mwh, 4), "discharge_mwh": round(dis_mwh, 4),
+        "charge_windows": _slots_to_windows(p_chg), "discharge_windows": _slots_to_windows(p_dis),
+        "realized_revenue_yuan": round(realized_rev, 2), "gross_discharge_revenue_yuan": round(gross_dis_rev, 2),
+        "inverted_day": (chg_mwh < 1e-6) and (dis_mwh < 1e-6), "incomplete_day": False, "solver_mode": mode,
+        "chatter_reversals": rev_cnt, "_raw_prices": raw_prices, "_chg_prices": chg_prices,
+        "_dis_prices": dis_prices, "_p_chg": p_chg, "_p_dis": p_dis, "_soc": soc_arr,
     }
     return row, soc_end, violations
 
 
 def run_series_dispatch(
-    days_data: list[dict[str, Any]],
-    price_key: str,
-    node: str,
-    params: dict[str, Any],
+    days_data: list[dict[str, Any]], price_key: str, node: str, params: dict[str, Any], no_negative_discharge: bool = True,
+    c1_limits: dict[str, Any] | None = None, enforce_months: set[int] | None = None, slot_range: tuple[int, int] = (0, SLOTS_PER_DAY),
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
-    p_max = params["power_mw"]
-    e_max = params["energy_mwh"] * params["dod"]
-    eta_c = params["eta_c"]
-    eta_d = params["eta_d"]
-    c_deg = params["degradation_cost"]
-    max_cycles = params["max_daily_cycles"]
+    p_max, e_max = params["power_mw"], params["energy_mwh"] * params["dod"]
+    eta_c, eta_d, c_deg, max_cycles = params["eta_c"], params["eta_d"], params["degradation_cost"], params["max_daily_cycles"]
     daily_reset = params["horizon"] == "daily_reset"
     use_morning_term = (params["horizon"] == "continuous_rolling") and (params["terminal_value"] == "persistent_morning")
+    eff_no_neg = False if (not no_negative_discharge or params.get("no_negative_discharge") is False) else True
+    enf_months = enforce_months or set()
 
-    e_soc = 0.0
-    total_rev = 0.0
-    total_gross_dis = 0.0
-    milp_days = 0
-    dp_fallback_used = False
-    cycle_cap_unenforced = False
-    cycle_cap_violations = 0
+    e_soc = total_rev = total_gross_dis = 0.0
+    milp_days = cycle_cap_violations = soc_violations = chatter_total = 0
+    dp_fallback_used = cycle_cap_unenforced = False
     schedule: list[dict[str, Any]] = []
-    soc_violations = 0
     inverted_dates: set[str] = set()
-
     num_days = len(days_data)
+
     for idx, day in enumerate(days_data):
         raw_prices = day[price_key]
         chg_prices, dis_prices = _effective_prices(raw_prices, params)
         if day["incomplete"]:
             schedule.append(_incomplete_row(day["date"], node, e_soc, raw_prices, chg_prices, dis_prices))
             continue
-
-        v_term = 0.0
-        if use_morning_term and idx < num_days - 1:
-            v_term = eta_d * float(np.min(dis_prices[24:36]))
-
+        v_term = eta_d * float(np.min(dis_prices[24:36])) if (use_morning_term and idx < num_days - 1) else 0.0
+        chg_ub, dis_ub = _build_day_power_bounds(day["date"], p_max, dis_prices, eff_no_neg, c1_limits, enf_months, slot_range)
         p_chg, p_dis, mode = _solve_day_lp(
-            chg_prices, dis_prices, e_soc, p_max, e_max, eta_c, eta_d, max_cycles, c_deg, v_term, daily_reset
+            chg_prices, dis_prices, e_soc, p_max, e_max, eta_c, eta_d, max_cycles, c_deg, v_term, daily_reset,
+            no_negative_discharge=eff_no_neg, p_chg_ub=chg_ub, p_dis_ub=dis_ub,
         )
         if mode == "highs_milp":
             milp_days += 1
         elif mode.startswith("numpy_dp"):
             dp_fallback_used = True
-            if mode == "numpy_dp_cycle_cap_unenforced":
-                cycle_cap_unenforced = True
-
-        bat_dis_mwh = float(np.sum(p_dis) * DT_HOURS / eta_d)
-        if bat_dis_mwh > max_cycles * e_max + 1e-4:
-            cycle_cap_violations += 1
-            cycle_cap_unenforced = True
+            cycle_cap_unenforced = cycle_cap_unenforced or (mode == "numpy_dp_cycle_cap_unenforced")
+        if float(np.sum(p_dis) * DT_HOURS / eta_d) > max_cycles * e_max + 1e-4:
+            cycle_cap_violations += 1; cycle_cap_unenforced = True
 
         row, soc_end, viol = _evaluate_day_metrics(
             day["date"], node, e_soc, p_chg, p_dis, chg_prices, dis_prices, p_max, e_max, eta_c, eta_d, c_deg, mode, raw_prices, params
         )
-        soc_violations += viol
+        soc_violations += viol; chatter_total += row["chatter_reversals"]
         if row["inverted_day"]:
             inverted_dates.add(day["date"])
-        total_rev += row["realized_revenue_yuan"]
-        total_gross_dis += row["gross_discharge_revenue_yuan"]
-        schedule.append(row)
-        e_soc = soc_end
+        total_rev += row["realized_revenue_yuan"]; total_gross_dis += row["gross_discharge_revenue_yuan"]
+        schedule.append(row); e_soc = soc_end
 
     return {
-        "total_revenue_yuan": total_rev,
-        "total_gross_discharge_yuan": total_gross_dis,
-        "residual_energy_mwh": round(e_soc, 4),
-        "milp_days_count": milp_days,
-        "soc_violations": soc_violations,
-        "cycle_cap_violations": cycle_cap_violations,
-        "inverted_days_count": len(inverted_dates),
-        "solver": "numpy_dp_fallback" if dp_fallback_used else "scipy_highs",
-        "cycle_cap_unenforced": cycle_cap_unenforced,
-        "solve_seconds": round(time.perf_counter() - t0, 4),
-        "schedule": schedule,
+        "total_revenue_yuan": total_rev, "total_gross_discharge_yuan": total_gross_dis,
+        "residual_energy_mwh": round(e_soc, 4), "milp_days_count": milp_days, "soc_violations": soc_violations,
+        "cycle_cap_violations": cycle_cap_violations, "chatter_reversals_count": chatter_total,
+        "inverted_days_count": len(inverted_dates), "solver": "numpy_dp_fallback" if dp_fallback_used else "scipy_highs",
+        "cycle_cap_unenforced": cycle_cap_unenforced, "solve_seconds": round(time.perf_counter() - t0, 4), "schedule": schedule,
     }
 
 
 def run_full_horizon_rt(
-    days_data: list[dict[str, Any]],
-    node: str,
-    params: dict[str, Any],
+    days_data: list[dict[str, Any]], node: str, params: dict[str, Any], no_negative_discharge: bool = True,
+    c1_limits: dict[str, Any] | None = None, enforce_months: set[int] | None = None, slot_range: tuple[int, int] = (0, SLOTS_PER_DAY),
 ) -> dict[str, Any]:
     """Single full-horizon sparse HiGHS LP for non-causal RT upper bound."""
+    eff_no_neg = False if (not no_negative_discharge or params.get("no_negative_discharge") is False) else True
+    enf_months = enforce_months or set()
     if params["horizon"] == "daily_reset":
-        return run_series_dispatch(days_data, "rt", node, params)
-
+        return run_series_dispatch(days_data, "rt", node, params, no_negative_discharge=eff_no_neg, c1_limits=c1_limits, enforce_months=enf_months, slot_range=slot_range)
     try:
         from scipy import sparse
         from scipy.optimize import linprog
     except ImportError:
-        return run_series_dispatch(days_data, "rt", node, params)
+        return run_series_dispatch(days_data, "rt", node, params, no_negative_discharge=eff_no_neg, c1_limits=c1_limits, enforce_months=enf_months, slot_range=slot_range)
 
     t0 = time.perf_counter()
-    p_max = params["power_mw"]
-    e_max = params["energy_mwh"] * params["dod"]
-    eta_c = params["eta_c"]
-    eta_d = params["eta_d"]
-    c_deg = params["degradation_cost"]
-    max_cycles = params["max_daily_cycles"]
-
+    p_max, e_max = params["power_mw"], params["energy_mwh"] * params["dod"]
+    eta_c, eta_d, c_deg, max_cycles = params["eta_c"], params["eta_d"], params["degradation_cost"], params["max_daily_cycles"]
     complete_indices = [i for i, d in enumerate(days_data) if not d["incomplete"]]
     n_comp = len(complete_indices)
     if n_comp == 0:
-        return run_series_dispatch(days_data, "rt", node, params)
+        return run_series_dispatch(days_data, "rt", node, params, no_negative_discharge=eff_no_neg, c1_limits=c1_limits, enforce_months=enf_months, slot_range=slot_range)
 
     n_slots = n_comp * SLOTS_PER_DAY
-    chg_all = np.concatenate([_effective_prices(days_data[i]["rt"], params)[0] for i in complete_indices])
-    dis_all = np.concatenate([_effective_prices(days_data[i]["rt"], params)[1] for i in complete_indices])
-
-    # Variables: [p_chg (n_slots), p_dis (n_slots), E (n_slots)]
+    eff_pairs = [_effective_prices(days_data[i]["rt"], params) for i in complete_indices]
+    chg_all = np.concatenate([p[0] for p in eff_pairs])
+    dis_all = np.concatenate([p[1] for p in eff_pairs])
     c_vec = np.concatenate([chg_all * DT_HOURS, (-dis_all + c_deg) * DT_HOURS, np.zeros(n_slots, dtype=float)])
 
-    # Equality: E_t - E_{t-1} - dt*eta_c*p_chg_t + (dt/eta_d)*p_dis_t = 0
     t_idx = np.arange(n_slots, dtype=np.int32)
     eq_rows = np.concatenate([t_idx, t_idx, t_idx, t_idx[1:]])
     eq_cols = np.concatenate([t_idx, n_slots + t_idx, 2 * n_slots + t_idx, 2 * n_slots + t_idx[:-1]])
-    eq_data = np.concatenate(
-        [
-            np.full(n_slots, -DT_HOURS * eta_c),
-            np.full(n_slots, DT_HOURS / eta_d),
-            np.ones(n_slots),
-            np.full(n_slots - 1, -1.0),
-        ]
-    )
-    a_eq = sparse.csc_matrix((eq_data, (eq_rows, eq_cols)), shape=(n_slots, 3 * n_slots))
-    b_eq = np.zeros(n_slots, dtype=float)
-
-    # Inequality: per-day battery-side discharge cycle cap
-    ub_rows = np.repeat(np.arange(n_comp, dtype=np.int32), SLOTS_PER_DAY)
-    ub_cols = n_slots + t_idx
-    ub_data = np.full(n_slots, DT_HOURS / eta_d)
-    a_ub = sparse.csc_matrix((ub_data, (ub_rows, ub_cols)), shape=(n_comp, 3 * n_slots))
+    eq_data = np.concatenate([np.full(n_slots, -DT_HOURS * eta_c), np.full(n_slots, DT_HOURS / eta_d), np.ones(n_slots), np.full(n_slots - 1, -1.0)])
+    a_eq, b_eq = sparse.csc_matrix((eq_data, (eq_rows, eq_cols)), shape=(n_slots, 3 * n_slots)), np.zeros(n_slots, dtype=float)
+    a_ub = sparse.csc_matrix((np.full(n_slots, DT_HOURS / eta_d), (np.repeat(np.arange(n_comp, dtype=np.int32), SLOTS_PER_DAY), n_slots + t_idx)), shape=(n_comp, 3 * n_slots))
     b_ub = np.full(n_comp, max_cycles * e_max, dtype=float)
 
-    bounds = [(0.0, p_max)] * (2 * n_slots) + [(0.0, e_max)] * n_slots
+    ub_pairs = [_build_day_power_bounds(days_data[i]["date"], p_max, eff_pairs[pos][1], eff_no_neg, c1_limits, enf_months, slot_range) for pos, i in enumerate(complete_indices)]
+    chg_ub_all = np.concatenate([u[0] for u in ub_pairs])
+    dis_ub_all = np.concatenate([u[1] for u in ub_pairs])
+    bounds = [(0.0, float(x)) for x in chg_ub_all] + [(0.0, float(x)) for x in dis_ub_all] + [(0.0, e_max)] * n_slots
     res = linprog(c_vec, A_ub=a_ub, b_ub=b_ub, A_eq=a_eq, b_eq=b_eq, bounds=bounds, method="highs")
     if not res.success:
-        return run_series_dispatch(days_data, "rt", node, params)
+        return run_series_dispatch(days_data, "rt", node, params, no_negative_discharge=eff_no_neg, c1_limits=c1_limits, enforce_months=enf_months, slot_range=slot_range)
 
-    p_chg_all = np.maximum(0.0, res.x[:n_slots])
-    p_dis_all = np.maximum(0.0, res.x[n_slots : 2 * n_slots])
-    e_all = np.clip(res.x[2 * n_slots :], 0.0, e_max)
-
+    p_chg_all, p_dis_all, e_all = np.maximum(0.0, res.x[:n_slots]), np.maximum(0.0, res.x[n_slots : 2 * n_slots]), np.clip(res.x[2 * n_slots :], 0.0, e_max)
     comp_map = {orig_idx: comp_pos for comp_pos, orig_idx in enumerate(complete_indices)}
-    e_soc = 0.0
-    total_rev = 0.0
-    total_gross_dis = 0.0
-    milp_days = 0
-    soc_violations = 0
+    e_soc = total_rev = total_gross_dis = 0.0
+    milp_days = soc_violations = chatter_total = 0
     inverted_dates: set[str] = set()
     schedule: list[dict[str, Any]] = []
 
@@ -856,189 +858,359 @@ def run_full_horizon_rt(
         if day["incomplete"]:
             schedule.append(_incomplete_row(day["date"], node, e_soc, raw_prices, chg_prices, dis_prices))
             continue
-
         k = comp_map[orig_idx]
         sl = slice(k * SLOTS_PER_DAY, (k + 1) * SLOTS_PER_DAY)
-        p_chg = p_chg_all[sl].copy()
-        p_dis = p_dis_all[sl].copy()
-        target_e_end = float(e_all[(k + 1) * SLOTS_PER_DAY - 1])
-        mode = "highs_sparse_lp"
-
+        p_chg, p_dis, mode = p_chg_all[sl].copy(), p_dis_all[sl].copy(), "highs_sparse_lp"
         if np.any((p_chg > 1e-6) & (p_dis > 1e-6)):
             p_chg, p_dis, mode = _solve_day_lp(
-                chg_prices,
-                dis_prices,
-                e_soc,
-                p_max,
-                e_max,
-                eta_c,
-                eta_d,
-                max_cycles,
-                c_deg,
-                0.0,
-                False,
-                fixed_e_end=target_e_end,
-                force_milp=True,
+                chg_prices, dis_prices, e_soc, p_max, e_max, eta_c, eta_d, max_cycles, c_deg, 0.0, False,
+                fixed_e_end=float(e_all[(k + 1) * SLOTS_PER_DAY - 1]), force_milp=True, no_negative_discharge=eff_no_neg,
+                p_chg_ub=chg_ub_all[sl], p_dis_ub=dis_ub_all[sl],
             )
-            if mode == "highs_milp":
-                milp_days += 1
-
+            milp_days += int(mode == "highs_milp")
         row, soc_end, viol = _evaluate_day_metrics(
             day["date"], node, e_soc, p_chg, p_dis, chg_prices, dis_prices, p_max, e_max, eta_c, eta_d, c_deg, mode, raw_prices, params
         )
-        soc_violations += viol
+        soc_violations += viol; chatter_total += row["chatter_reversals"]
         if row["inverted_day"]:
             inverted_dates.add(day["date"])
-        total_rev += row["realized_revenue_yuan"]
-        total_gross_dis += row["gross_discharge_revenue_yuan"]
-        schedule.append(row)
-        e_soc = soc_end
+        total_rev += row["realized_revenue_yuan"]; total_gross_dis += row["gross_discharge_revenue_yuan"]
+        schedule.append(row); e_soc = soc_end
 
     return {
-        "total_revenue_yuan": total_rev,
-        "total_gross_discharge_yuan": total_gross_dis,
-        "residual_energy_mwh": round(e_soc, 4),
-        "milp_days_count": milp_days,
-        "soc_violations": soc_violations,
-        "cycle_cap_violations": 0,
-        "inverted_days_count": len(inverted_dates),
-        "solver": "scipy_highs_sparse",
-        "cycle_cap_unenforced": False,
-        "solve_seconds": round(time.perf_counter() - t0, 4),
-        "schedule": schedule,
+        "total_revenue_yuan": total_rev, "total_gross_discharge_yuan": total_gross_dis,
+        "residual_energy_mwh": round(e_soc, 4), "milp_days_count": milp_days, "soc_violations": soc_violations,
+        "cycle_cap_violations": 0, "chatter_reversals_count": chatter_total, "inverted_days_count": len(inverted_dates),
+        "solver": "scipy_highs_sparse", "cycle_cap_unenforced": False,
+        "solve_seconds": round(time.perf_counter() - t0, 4), "schedule": schedule,
     }
 
 
-def compute_stress_a(base_run: dict[str, Any], params: dict[str, Any]) -> tuple[float, float, bool, str]:
-    p_max = params["power_mw"]
-    e_max = params["energy_mwh"] * params["dod"]
-    eta_c = params["eta_c"]
-    eta_d = params["eta_d"]
-    c_deg = params["degradation_cost"]
-    frac = params["stress_passive_fraction"]
-
-    stress_total = 0.0
-    stress_gross = 0.0
+def _run_stress_a_detail(base_run: dict[str, Any], params: dict[str, Any]) -> tuple[float, float, bool, str, dict[str, dict[str, Any]]]:
+    p_max, e_max = params["power_mw"], params["energy_mwh"] * params["dod"]
+    eta_c, eta_d, c_deg, frac = params["eta_c"], params["eta_d"], params["degradation_cost"], params["stress_passive_fraction"]
+    stress_total = stress_gross = 0.0
     tol = max(1e-2, 1e-3 * e_max)
+    overrides: dict[str, dict[str, Any]] = {}
     for row in base_run["schedule"]:
         if row["incomplete_day"]:
             continue
         if not row["inverted_day"]:
-            stress_total += row["realized_revenue_yuan"]
-            stress_gross += row["gross_discharge_revenue_yuan"]
+            stress_total += row["realized_revenue_yuan"]; stress_gross += row["gross_discharge_revenue_yuan"]
             continue
-        chg_prices = row["_chg_prices"]
-        dis_prices = row["_dis_prices"]
-        p_chg, p_dis, mode = _solve_day_lp(
-            chg_prices, dis_prices, 0.0, p_max, e_max, eta_c, eta_d, 1.0, c_deg, 0.0, True, force_exact_one_cycle=True
-        )
+        chg_prices, dis_prices = row["_chg_prices"], row["_dis_prices"]
+        p_chg, p_dis, mode = _solve_day_lp(chg_prices, dis_prices, 0.0, p_max, e_max, eta_c, eta_d, 1.0, c_deg, 0.0, True, force_exact_one_cycle=True)
         bat_dis = float(np.sum(p_dis) * DT_HOURS / eta_d)
         if mode.endswith("infeasible") or mode.endswith("unenforced") or abs(bat_dis - e_max) > tol:
-            return 0.0, 0.0, False, f"倒挂日（{row['date']}）无法满足被动完整单循环约束（solver={mode}，电池侧放电={bat_dis:.2f} vs 目标={e_max:.2f} MWh）。"
-        passive_rev = float(np.sum((dis_prices * p_dis - chg_prices * p_chg - c_deg * p_dis) * DT_HOURS))
-        passive_gross = float(np.sum(dis_prices * p_dis * DT_HOURS))
-        stress_total += frac * passive_rev
-        stress_gross += frac * passive_gross
-    return stress_total, stress_gross, True, ""
+            return 0.0, 0.0, False, f"倒挂日（{row['date']}）无法满足被动完整单循环约束（solver={mode}，电池侧放电={bat_dis:.2f} vs 目标={e_max:.2f} MWh）。", {}
+        ev_row, _, _ = _evaluate_day_metrics(row["date"], row["node"], 0.0, frac * p_chg, frac * p_dis, chg_prices, dis_prices, p_max, e_max, eta_c, eta_d, c_deg, mode, row["_raw_prices"], params)
+        ev_row["inverted_day"] = True
+        overrides[row["date"]] = ev_row
+        stress_total += frac * float(np.sum((dis_prices * p_dis - chg_prices * p_chg - c_deg * p_dis) * DT_HOURS))
+        stress_gross += frac * float(np.sum(dis_prices * p_dis * DT_HOURS))
+    return stress_total, stress_gross, True, "", overrides
+
+
+def compute_stress_a(base_run: dict[str, Any], params: dict[str, Any]) -> tuple[float, float, bool, str]:
+    total, gross, valid, reason, _ = _run_stress_a_detail(base_run, params)
+    return total, gross, valid, reason
+
+
+def _parse_c1_limits(
+    c1_summary_path: Path | None, spot_power_mw: float, enforce_c1_cap: bool = False,
+    enforce_months: set[int] | None = None, enforce_hours: str = "",
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "present": False, "charge_binding": False, "discharge_binding": False,
+        "charge_limit_mw": None, "discharge_limit_mw": None,
+        "enforced_in_lp": False, "enforce_months": [], "enforce_hours": "", "note": "",
+    }
+    if c1_summary_path is None:
+        return out
+    data = json.loads(c1_summary_path.read_text(encoding="utf-8"))
+    out["present"] = True
+    notes: list[str] = []
+    for role, status_k, flat_k, label_cn in (
+        ("charge", "charge_exceeded", "restricted_charge_mw", "限充"),
+        ("discharge", "discharge_exceeded", "restricted_discharge_mw", "限放"),
+    ):
+        hits: list[tuple[float, str, str]] = []
+        for sc in data.get("scenarios", []) or []:
+            if not isinstance(sc, dict):
+                continue
+            node_d = sc.get(role)
+            comp = str(sc.get("composite_status") or "")
+            if comp in (status_k, "both_exceeded") or (isinstance(node_d, dict) and node_d.get("status") == "exceeded"):
+                rest = sc.get(flat_k)
+                if rest is None and isinstance(node_d, dict):
+                    rest = node_d.get("restricted_power_mw")
+                rest = sc.get("restricted_power_mw", 0.0) if rest is None else rest
+                if float(rest or 0.0) > 0.0:
+                    hits.append((round(max(0.0, spot_power_mw - float(rest)), 4), str(sc.get("scenario_id") or ""), str(sc.get("monitored_object") or "")))
+        if hits:
+            best = min(hits, key=lambda x: x[0])
+            out[f"{role}_binding"] = True
+            out[f"{role}_limit_mw"] = best[0]
+            notes.append(f"{label_cn} {best[0]:.2f} MW（{best[1]} {best[2]}）")
+    enforced = bool(enforce_c1_cap and (out["charge_binding"] or out["discharge_binding"]))
+    out["enforced_in_lp"] = enforced
+    out["enforce_months"] = sorted(enforce_months or set()) if enforced else []
+    out["enforce_hours"] = enforce_hours if enforced else ""
+    if notes:
+        mode_txt = f"LP硬截断已启用（{','.join(str(m) for m in out['enforce_months'])}月 {out['enforce_hours']}时）" if enforced else "未在LP硬截断（仅看板红线参考）"
+        out["note"] = f"C1约束（{mode_txt}）：" + "；".join(notes)
+    else:
+        out["note"] = "C1接入潮流全部工况在现货容量下双向通过，无额外限值"
+    return out
+
+
+def _compute_be_price(row: dict[str, Any], params: dict[str, Any]) -> float | None:
+    chg_mwh = float(row.get("charge_mwh") or 0.0)
+    if chg_mwh <= 1e-6 or row.get("incomplete_day"):
+        return None
+    p_bar_chg = float(np.sum(row["_chg_prices"] * row["_p_chg"]) * DT_HOURS) / chg_mwh
+    rte_eff = float(params["eta_c"]) * float(params["eta_d"])
+    return round((p_bar_chg / rte_eff + float(params["degradation_cost"]) - float(params["discharge_adder"])) / (1.0 - float(params["discharge_loss_rate"])), 2)
+
+
+def _trace_day_dict(row: dict[str, Any], params: dict[str, Any], e_max: float, eta_d: float) -> dict[str, Any]:
+    return {
+        "inv": bool(row["inverted_day"]), "milp": row["solver_mode"] == "highs_milp",
+        "chatter": int(row.get("chatter_reversals", 0)), "rev": round(float(row["realized_revenue_yuan"]), 2),
+        "chg_mwh": round(float(row["charge_mwh"]), 2), "dis_mwh": round(float(row["discharge_mwh"]), 2),
+        "cyc": round(float(row["discharge_mwh"]) / eta_d / e_max, 2) if e_max > 0 else 0.0,
+        "soc0": round(float(row["soc_start_mwh"]), 2), "soc96": round(float(row["soc_end_mwh"]), 2),
+        "be_price": _compute_be_price(row, params),
+        "pc": [round(float(x), 2) for x in row["_p_chg"]], "pd": [round(float(x), 2) for x in row["_p_dis"]],
+        "soc": [round(float(x), 2) for x in row["_soc"]], "same_as_base": False,
+    }
+
+
+def _build_scenario_trace(
+    run_obj: dict[str, Any] | None, days_prices: list[dict[str, Any]], params: dict[str, Any],
+    ann_factor: float, na_reason: str, overrides: dict[str, dict[str, Any]] | None = None, base_key: str | None = None,
+) -> dict[str, Any]:
+    if run_obj is None or run_obj.get("cycle_cap_unenforced"):
+        return {"available": False, "reason": na_reason}
+    e_max, eta_d, sched = float(params["usable_energy_mwh"]), float(params["eta_d"]), run_obj["schedule"]
+    valid_days = max(1, sum(1 for r in sched if not r["incomplete_day"]))
+    total_rev = sum_chg = sum_dis = 0.0
+    monthly_acc: dict[str, dict[str, Any]] = {}
+    days_out: list[dict[str, Any]] = []
+
+    for idx, base_row in enumerate(sched):
+        dp = days_prices[idx]
+        mb = monthly_acc.setdefault(dp["d"][:7], {"valid_days": 0, "da_sp": [], "rt_sp": [], "chg": 0.0, "dis": 0.0, "rev": 0.0, "inv": 0})
+        use_row = overrides.get(base_row["date"], base_row) if overrides is not None else base_row
+        days_out.append({"same_as_base": True} if (overrides is not None and base_row["date"] not in overrides) else _trace_day_dict(use_row, params, e_max, eta_d))
+        if not use_row["incomplete_day"]:
+            mb["valid_days"] += 1
+            if dp["spread_da"] is not None:
+                mb["da_sp"].append(dp["spread_da"])
+            if dp["spread_rt"] is not None:
+                mb["rt_sp"].append(dp["spread_rt"])
+            mb["chg"] += use_row["charge_mwh"]; mb["dis"] += use_row["discharge_mwh"]
+            mb["rev"] += use_row["realized_revenue_yuan"]; mb["inv"] += int(bool(use_row["inverted_day"]))
+            total_rev += use_row["realized_revenue_yuan"]; sum_chg += use_row["charge_mwh"]; sum_dis += use_row["discharge_mwh"]
+
+    monthly_list = [{
+        "ym": ym, "valid_days": mb["valid_days"],
+        "avg_spread_da": round(float(np.mean(mb["da_sp"])), 2) if mb["da_sp"] else None,
+        "avg_spread_rt": round(float(np.mean(mb["rt_sp"])), 2) if mb["rt_sp"] else None,
+        "chg_mwh": round(mb["chg"], 1), "dis_mwh": round(mb["dis"], 1),
+        "avg_cycles": round((mb["dis"] / eta_d / e_max / mb["valid_days"]) if (e_max > 0 and mb["valid_days"] > 0) else 0.0, 2),
+        "rev_wan": round(mb["rev"] / 10000.0, 2), "inverted_days": mb["inv"],
+    } for ym, mb in sorted(monthly_acc.items())]
+
+    out: dict[str, Any] = {
+        "available": True, "reason": "",
+        "kpis": {
+            "sample_rev_wan": round(total_rev / 10000.0, 2), "annual_rev_wan": round(total_rev * ann_factor / 10000.0, 2),
+            "chg_mwh_total": round(sum_chg, 1), "dis_mwh_total": round(sum_dis, 1),
+            "realized_rte_pct": round((sum_dis / sum_chg * 100.0) if sum_chg > 1e-6 else 0.0, 2),
+            "avg_daily_cycles": round((sum_dis / eta_d / e_max / valid_days) if e_max > 0 else 0.0, 2),
+            "residual_energy_mwh": round(float(run_obj["residual_energy_mwh"]), 2),
+        },
+        "monthly": monthly_list, "days": days_out,
+    }
+    if base_key:
+        out["base_key"] = base_key
+    return out
+
+
+def _build_dashboard_payload(
+    summary: dict[str, Any], days_data: list[dict[str, Any]], da_run: dict[str, Any] | None,
+    rt_run: dict[str, Any] | None, anchor_run: dict[str, Any], stress_valid: bool,
+    stress_overrides: dict[str, dict[str, Any]], c1_limits: dict[str, Any], ann_factor: float,
+) -> dict[str, Any]:
+    q, p, s_info = summary["data_quality"], summary["params"], summary["solver_info"]
+    days_prices: list[dict[str, Any]] = []
+    valid_spreads: list[float] = []
+    for idx, day in enumerate(days_data):
+        da_opt, rt_opt, inc = day.get("_da_opt"), day.get("_rt_opt"), bool(day["incomplete"])
+        sp_da = round(float(np.max(day["da"]) - np.min(day["da"])), 2) if (day["da"] is not None and not inc) else None
+        sp_rt = round(float(np.max(day["rt"]) - np.min(day["rt"])), 2) if (day["rt"] is not None and not inc) else None
+        cands = [s for s in (sp_da, sp_rt) if s is not None]
+        if not inc and cands:
+            valid_spreads.append(max(cands))
+        vals_chk = [v for arr in (da_opt, rt_opt) if arr is not None for v in arr if v is not None]
+        days_prices.append({
+            "i": idx, "d": day["date"], "m": int(day["date"][5:7]), "inc": inc,
+            "has_neg": any(v < 0.0 for v in vals_chk), "has_zero": any(abs(v) <= 1e-9 for v in vals_chk),
+            "spread_da": sp_da, "spread_rt": sp_rt, "high_spread": False,
+            "da": [round(float(x), 2) if x is not None else None for x in da_opt] if da_opt is not None else None,
+            "rt": [round(float(x), 2) if x is not None else None for x in rt_opt] if rt_opt is not None else None,
+        })
+    if valid_spreads:
+        cutoff = float(np.percentile(valid_spreads, 90))
+        for dp in days_prices:
+            cands = [s for s in (dp["spread_da"], dp["spread_rt"]) if s is not None]
+            dp["high_spread"] = bool(not dp["inc"] and cands and max(cands) >= cutoff - 1e-9)
+
+    simul_viol = sum(int(np.sum((r["_p_chg"] > 1e-4) & (r["_p_dis"] > 1e-4))) for r in anchor_run["schedule"] if not r["incomplete_day"])
+    sc_summary = []
+    for k, sc in summary["scenarios"].items():
+        note = sc["reason"] if sc["status"] == "N/A" else ("非因果理论上限" if sc.get("non_causal_upper_bound") else "物理SOC守恒") + (f"；期末余能 {sc['residual_energy_mwh']:.2f} MWh（收益计0）" if "residual_energy_mwh" in sc else "")
+        sc_summary.append({
+            "key": k, "label": sc["label"], "status": sc["status"],
+            "sample_revenue_wan": sc.get("sample_revenue_wan"), "annual_revenue_wan": sc.get("annual_revenue_wan"),
+            "non_causal_upper_bound": bool(sc.get("non_causal_upper_bound", False)), "note": note,
+        })
+
+    base_key, sc_map = ("da_causal_baseline" if anchor_run is da_run else "rt_upper_bound"), summary["scenarios"]
+    return {
+        "meta": {
+            "node": q["node"], "generated_at": dt_mod.datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+            "date_start": q["date_start"], "date_end": q["date_end"], "calendar_days": q["calendar_days"],
+            "valid_complete_days": q["valid_complete_days"], "incomplete_days_count": len(q["incomplete_days"]),
+            "has_da": q["has_da"], "has_rt": q["has_rt"],
+            "da_upsampled": q["da_upsampled_from_hourly"], "rt_upsampled": q["rt_upsampled_from_hourly"],
+        },
+        "params": {k: p[k] for k in (
+            "total_power_mw", "total_energy_mwh", "fm_reserved_mw", "fm_reserved_mwh", "fm_reserved_ratio",
+            "power_mw", "energy_mwh", "usable_energy_mwh", "dod", "rte", "eta_c", "eta_d", "annual_days",
+            "max_daily_cycles", "degradation_cost", "horizon", "no_negative_discharge",
+            "charge_loss_rate", "discharge_loss_rate", "charge_surcharge", "discharge_adder", "fee_mode_label",
+        )},
+        "audit_badges": {
+            "simul_viol_pts": simul_viol, "total_pts": q["valid_complete_days"] * SLOTS_PER_DAY,
+            "soc_viol_pts": s_info["soc_violations"], "cycle_viol_days": s_info["cycle_cap_violations"],
+            "valid_days": q["valid_complete_days"], "solver": s_info["solver"], "milp_days": s_info["milp_days_count"],
+            "chatter_reversals": s_info["chatter_reversals_count"], "cycle_cap_unenforced": s_info["cycle_cap_unenforced"],
+        },
+        "c1_limits": c1_limits, "scenarios_summary": sc_summary, "days_prices": days_prices,
+        "scenarios_trace": {
+            "da_causal_baseline": _build_scenario_trace(da_run, days_prices, p, ann_factor, sc_map["da_causal_baseline"].get("reason", "")),
+            "rt_upper_bound": _build_scenario_trace(rt_run, days_prices, p, ann_factor, sc_map["rt_upper_bound"].get("reason", "")),
+            "stress_a_passive_inverted": _build_scenario_trace(anchor_run if stress_valid else None, days_prices, p, ann_factor, sc_map["stress_a_passive_inverted"].get("reason", ""), overrides=stress_overrides, base_key=base_key),
+        },
+    }
+
+
+def _write_dashboard_html(out_dir: Path, payload: dict[str, Any]) -> Path | None:
+    tpl_path = Path(__file__).resolve().parent.parent / "assets" / "spot_dashboard_template.html"
+    if not tpl_path.is_file():
+        return None
+    raw_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    html_text = tpl_path.read_text(encoding="utf-8").replace("__DASHBOARD_DATA__", raw_json)
+    out_path = out_dir / "spot_audit_dashboard.html"
+    out_path.write_text(html_text, encoding="utf-8")
+    if out_dir.parent.name == "modules":
+        tag = "" if out_dir.name == "spot_backtest" else (out_dir.name[14:] if out_dir.name.startswith("spot_backtest_") else out_dir.name)
+        mirror = f"储能现货回测审计看板_{tag}.html" if tag else "储能现货回测审计看板.html"
+        (out_dir.parent.parent / mirror).write_text(html_text, encoding="utf-8")
+    return out_path
 
 
 def run_backtest(
-    input_path: Path,
-    out_dir: Path,
-    node: str | None = None,
-    power_mw: float = 100.0,
-    energy_mwh: float = 200.0,
-    rte: float = 0.85,
-    eta_c: float | None = None,
-    eta_d: float | None = None,
-    dod: float = 0.90,
-    annual_days: float = 330.0,
-    max_daily_cycles: float = 2.0,
-    degradation_cost: float = 0.0,
-    horizon: str = "continuous_rolling",
-    terminal_value: str = "persistent_morning",
-    unit: str = "auto",
-    stress_passive_fraction: float = 1.0,
-    assessment_rate: float = 0.02,
-    assessment_basis: str = "net_revenue",
-    charge_loss_rate: float = 0.0,
-    charge_surcharge: float = 0.0,
-    discharge_adder: float = 0.0,
+    input_path: Path | None = None, out_dir: Path | None = None, node: str | None = None,
+    power_mw: float = 100.0, energy_mwh: float = 200.0, rte: float = 0.85,
+    eta_c: float | None = None, eta_d: float | None = None, dod: float = 0.90,
+    annual_days: float = 330.0, max_daily_cycles: float = 2.0, degradation_cost: float = 0.0,
+    horizon: str = "continuous_rolling", terminal_value: str = "persistent_morning", unit: str = "auto",
+    stress_passive_fraction: float = 1.0, assessment_rate: float = 0.02, assessment_basis: str = "net_revenue",
+    charge_loss_rate: float = 0.0, charge_surcharge: float = 0.0, discharge_adder: float = 0.0,
+    discharge_loss_rate: float = 0.0, no_negative_discharge: bool = True,
+    da_input_path: Path | None = None, rt_input_path: Path | None = None,
+    fm_reserved_mw: float = 0.0, fm_reserved_ratio: float = 0.0,
+    c1_summary_path: Path | None = None, emit_dashboard: bool = True,
+    enforce_c1_cap: bool = False, c1_months: str = "6,7,8,9", c1_hours: str = "10-22",
 ) -> dict[str, Any]:
+    if out_dir is None:
+        raise ValueError("必须指定输出目录 out_dir")
+    if enforce_c1_cap and c1_summary_path is None:
+        raise ValueError("启用 --enforce-c1-cap 时必须同时提供 --c1-summary <c1_results.json>")
+    parsed_months = _parse_c1_months(c1_months)
+    c1_h1, c1_h2 = _parse_c1_hours(c1_hours)
+    c1_slot_range = (c1_h1 * 4, c1_h2 * 4)
+    if not (0.0 <= discharge_loss_rate < 0.5):
+        raise ValueError(f"--discharge-loss-rate 必须在 [0.0, 0.5) 范围内，当前为 {discharge_loss_rate}")
+    if fm_reserved_mw > 0.0 and fm_reserved_ratio > 0.0:
+        raise ValueError("禁止同时传入非零的 --fm-reserved-mw 与 --fm-reserved-ratio")
+    if not (0.0 <= fm_reserved_mw < power_mw):
+        raise ValueError(f"--fm-reserved-mw 必须满足 0 <= fm_reserved_mw < {power_mw}，当前为 {fm_reserved_mw}")
+    if not (0.0 <= fm_reserved_ratio < 1.0):
+        raise ValueError(f"--fm-reserved-ratio 必须在 [0.0, 1.0) 范围内，当前为 {fm_reserved_ratio}")
+
+    total_power_mw, total_energy_mwh = float(power_mw), float(energy_mwh)
+    if fm_reserved_ratio > 0.0:
+        reserved_ratio, reserved_mw = float(fm_reserved_ratio), round(total_power_mw * float(fm_reserved_ratio), 4)
+    else:
+        reserved_mw = float(fm_reserved_mw)
+        reserved_ratio = round(reserved_mw / total_power_mw, 6) if total_power_mw > 0 else 0.0
+    spot_power_mw = total_power_mw - reserved_mw
+    spot_energy_mwh = total_energy_mwh * (spot_power_mw / total_power_mw)
+    reserved_mwh = total_energy_mwh - spot_energy_mwh
+
+    if charge_loss_rate == 0.0 and discharge_loss_rate == 0.0 and charge_surcharge == 0.0 and discharge_adder == 0.0:
+        fee_mode_label = "裸节点价差口径（未扣充放电双侧输配电价/线损/系统运行费/政府性基金及附加）"
+    else:
+        fee_mode_label = f"含双侧附加: 充损+{charge_loss_rate:.2%} / 放损-{discharge_loss_rate:.2%} / 充附加{charge_surcharge:+.2f} / 放调整{discharge_adder:+.2f} 元/MWh"
+
     eta_c_eff = eta_c if eta_c is not None else math.sqrt(rte)
     eta_d_eff = eta_d if eta_d is not None else math.sqrt(rte)
     params = {
-        "node": node or "",
-        "power_mw": power_mw,
-        "energy_mwh": energy_mwh,
-        "usable_energy_mwh": round(energy_mwh * dod, 4),
-        "rte": rte,
-        "eta_c": round(eta_c_eff, 6),
-        "eta_d": round(eta_d_eff, 6),
-        "dod": dod,
-        "annual_days": annual_days,
-        "max_daily_cycles": max_daily_cycles,
-        "degradation_cost": degradation_cost,
-        "horizon": horizon,
-        "terminal_value": terminal_value,
-        "stress_passive_fraction": stress_passive_fraction,
-        "assessment_rate": assessment_rate,
-        "assessment_basis": assessment_basis,
-        "charge_loss_rate": charge_loss_rate,
-        "charge_surcharge": charge_surcharge,
-        "discharge_adder": discharge_adder,
+        "node": node or "", "total_power_mw": round(total_power_mw, 4), "total_energy_mwh": round(total_energy_mwh, 4),
+        "fm_reserved_mw": round(reserved_mw, 4), "fm_reserved_mwh": round(reserved_mwh, 4), "fm_reserved_ratio": reserved_ratio,
+        "power_mw": round(spot_power_mw, 4), "energy_mwh": round(spot_energy_mwh, 4), "usable_energy_mwh": round(spot_energy_mwh * dod, 4),
+        "rte": rte, "eta_c": round(eta_c_eff, 6), "eta_d": round(eta_d_eff, 6), "dod": dod, "annual_days": annual_days,
+        "max_daily_cycles": max_daily_cycles, "degradation_cost": degradation_cost, "horizon": horizon, "terminal_value": terminal_value,
+        "stress_passive_fraction": stress_passive_fraction, "assessment_rate": assessment_rate, "assessment_basis": assessment_basis,
+        "charge_loss_rate": charge_loss_rate, "discharge_loss_rate": discharge_loss_rate,
+        "charge_surcharge": charge_surcharge, "discharge_adder": discharge_adder,
+        "fee_mode_label": fee_mode_label, "no_negative_discharge": bool(no_negative_discharge),
         "stress_formula": "inverted_day: forced chronological 1-cycle (E_t in [0, E_max], E_95=0, sum(p_dis*dt/eta_d)=E_max) scaled by stress_passive_fraction; Stress B deducts assessment_rate * assessment_basis",
     }
 
-    quality, days_data = load_normalized_prices(input_path, node, unit)
+    quality, days_data = load_normalized_prices(input_path, node, unit, da_input_path=da_input_path, rt_input_path=rt_input_path)
     params["node"] = quality["node"]
-    valid_days = max(1, quality["valid_complete_days"])
-    ann_factor = annual_days / valid_days
+    c1_limits = _parse_c1_limits(c1_summary_path, spot_power_mw, enforce_c1_cap=enforce_c1_cap, enforce_months=parsed_months, enforce_hours=c1_hours)
+    params.update({"c1_cap_enforced": bool(c1_limits["enforced_in_lp"]), "c1_months": c1_limits["enforce_months"], "c1_hours": c1_limits["enforce_hours"]})
+    ann_factor = annual_days / max(1, quality["valid_complete_days"])
 
-    da_run = run_series_dispatch(days_data, "da", quality["node"], params) if quality["has_da"] else None
-    rt_run = run_full_horizon_rt(days_data, quality["node"], params) if quality["has_rt"] else None
+    da_run = run_series_dispatch(days_data, "da", quality["node"], params, no_negative_discharge=no_negative_discharge, c1_limits=c1_limits, enforce_months=parsed_months, slot_range=c1_slot_range) if quality["has_da"] else None
+    rt_run = run_full_horizon_rt(days_data, quality["node"], params, no_negative_discharge=no_negative_discharge, c1_limits=c1_limits, enforce_months=parsed_months, slot_range=c1_slot_range) if quality["has_rt"] else None
+    to_wan = lambda yuan: round(yuan / 10000.0, 2)
 
-    def to_wan(yuan: float) -> float:
-        return round(yuan / 10000.0, 2)
-
-    da_unenforced = bool(da_run and da_run["cycle_cap_unenforced"])
-    rt_unenforced = bool(rt_run and rt_run["cycle_cap_unenforced"])
+    da_unenforced, rt_unenforced = bool(da_run and da_run["cycle_cap_unenforced"]), bool(rt_run and rt_run["cycle_cap_unenforced"])
     unenforced_reason = "缺少 scipy 且日循环约束超出 NumPy DP 网格范围，未能执行循环上限，结果标为 N/A。"
 
     scenarios: dict[str, dict[str, Any]] = {}
     if da_run is not None and not da_unenforced:
         r_da = da_run["total_revenue_yuan"]
         scenarios["da_causal_baseline"] = {
-            "label": "日前可执行基准 (DA Baseline)",
-            "status": "computed",
-            "sample_revenue_yuan": round(r_da, 2),
-            "sample_revenue_wan": to_wan(r_da),
-            "annual_revenue_wan": to_wan(r_da * ann_factor),
-            "residual_energy_mwh": da_run["residual_energy_mwh"],
-            "inverted_days_count": da_run["inverted_days_count"],
-            "non_causal_upper_bound": False,
+            "label": "日前可执行基准 (DA Baseline)", "status": "computed", "sample_revenue_yuan": round(r_da, 2),
+            "sample_revenue_wan": to_wan(r_da), "annual_revenue_wan": to_wan(r_da * ann_factor),
+            "residual_energy_mwh": da_run["residual_energy_mwh"], "inverted_days_count": da_run["inverted_days_count"], "non_causal_upper_bound": False,
         }
     else:
-        scenarios["da_causal_baseline"] = {
-            "label": "日前可执行基准 (DA Baseline)",
-            "status": "N/A",
-            "reason": unenforced_reason if da_unenforced else "输入仅含实时电价（RT-only），缺少日前出清电价，无法计算日前因果基准。",
-        }
+        scenarios["da_causal_baseline"] = {"label": "日前可执行基准 (DA Baseline)", "status": "N/A", "reason": unenforced_reason if da_unenforced else "输入仅含实时电价（RT-only），缺少日前出清电价，无法计算日前因果基准。"}
 
     if da_run is not None and rt_run is not None and not (da_unenforced or rt_unenforced):
-        r_da = da_run["total_revenue_yuan"]
-        r_rt = rt_run["total_revenue_yuan"]
-        delta_pos = max(0.0, r_rt - r_da)
+        delta_pos = max(0.0, rt_run["total_revenue_yuan"] - da_run["total_revenue_yuan"])
         for frac, key, label in ((0.25, "capture_25pct", "运营捕获率 25%"), (0.50, "capture_50pct", "运营捕获率 50%")):
-            r_cap = r_da + frac * delta_pos
-            scenarios[key] = {
-                "label": label,
-                "status": "computed",
-                "sample_revenue_yuan": round(r_cap, 2),
-                "sample_revenue_wan": to_wan(r_cap),
-                "annual_revenue_wan": to_wan(r_cap * ann_factor),
-                "non_causal_upper_bound": False,
-            }
+            r_cap = da_run["total_revenue_yuan"] + frac * delta_pos
+            scenarios[key] = {"label": label, "status": "computed", "sample_revenue_yuan": round(r_cap, 2), "sample_revenue_wan": to_wan(r_cap), "annual_revenue_wan": to_wan(r_cap * ann_factor), "non_causal_upper_bound": False}
     else:
         na_reason = unenforced_reason if (da_unenforced or rt_unenforced) else "缺少日前或实时双侧电价，无法计算跨市场捕获率情景。"
         scenarios["capture_25pct"] = {"label": "运营捕获率 25%", "status": "N/A", "reason": na_reason}
@@ -1047,30 +1219,21 @@ def run_backtest(
     if rt_run is not None and not rt_unenforced:
         r_rt = rt_run["total_revenue_yuan"]
         scenarios["rt_upper_bound"] = {
-            "label": "实时理论上限 (RT Upper Bound)",
-            "status": "computed",
-            "sample_revenue_yuan": round(r_rt, 2),
-            "sample_revenue_wan": to_wan(r_rt),
-            "annual_revenue_wan": to_wan(r_rt * ann_factor),
-            "residual_energy_mwh": rt_run["residual_energy_mwh"],
-            "inverted_days_count": rt_run["inverted_days_count"],
-            "non_causal_upper_bound": True,
+            "label": "实时理论上限 (RT Upper Bound)", "status": "computed", "sample_revenue_yuan": round(r_rt, 2),
+            "sample_revenue_wan": to_wan(r_rt), "annual_revenue_wan": to_wan(r_rt * ann_factor),
+            "residual_energy_mwh": rt_run["residual_energy_mwh"], "inverted_days_count": rt_run["inverted_days_count"], "non_causal_upper_bound": True,
         }
     else:
-        scenarios["rt_upper_bound"] = {
-            "label": "实时理论上限 (RT Upper Bound)",
-            "status": "N/A",
-            "reason": unenforced_reason if rt_unenforced else "输入仅含日前电价（DA-only），缺少实时出清电价。",
-        }
+        scenarios["rt_upper_bound"] = {"label": "实时理论上限 (RT Upper Bound)", "status": "N/A", "reason": unenforced_reason if rt_unenforced else "输入仅含日前电价（DA-only），缺少实时出清电价。"}
 
     anchor_run = da_run if da_run is not None else rt_run
     assert anchor_run is not None
     basis_cn = "净收益" if assessment_basis == "net_revenue" else "放电毛收入"
+    stress_overrides: dict[str, dict[str, Any]] = {}
     if anchor_run["cycle_cap_unenforced"]:
-        stress_valid, stress_na_reason = False, unenforced_reason
-        stress_a_yuan, stress_a_gross = 0.0, 0.0
+        stress_valid, stress_na_reason, stress_a_yuan, stress_a_gross = False, unenforced_reason, 0.0, 0.0
     else:
-        stress_a_yuan, stress_a_gross, stress_valid, stress_na_reason = compute_stress_a(anchor_run, params)
+        stress_a_yuan, stress_a_gross, stress_valid, stress_na_reason, stress_overrides = _run_stress_a_detail(anchor_run, params)
 
     if stress_valid:
         basis_val = max(0.0, stress_a_yuan) if assessment_basis == "net_revenue" else max(0.0, stress_a_gross)
@@ -1078,8 +1241,7 @@ def run_backtest(
         scenarios["stress_a_passive_inverted"] = {
             "label": f"压力情景 A（倒挂日被动 {stress_passive_fraction:.0%} 调用）", "status": "computed",
             "sample_revenue_yuan": round(stress_a_yuan, 2), "sample_revenue_wan": to_wan(stress_a_yuan),
-            "annual_revenue_wan": to_wan(stress_a_yuan * ann_factor),
-            "inverted_days_count": anchor_run["inverted_days_count"], "non_causal_upper_bound": anchor_run is rt_run,
+            "annual_revenue_wan": to_wan(stress_a_yuan * ann_factor), "inverted_days_count": anchor_run["inverted_days_count"], "non_causal_upper_bound": anchor_run is rt_run,
         }
         scenarios["stress_b_assessment"] = {
             "label": f"压力情景 B（A 叠加 {assessment_rate:.1%} {basis_cn}考核）", "status": "computed",
@@ -1092,39 +1254,47 @@ def run_backtest(
         scenarios["stress_b_assessment"] = {"label": f"压力情景 B（A 叠加 {assessment_rate:.1%} {basis_cn}考核）", "status": "N/A", "reason": f"依赖压力情景 A：{stress_na_reason}"}
 
     solver_info = {
-        "solver": anchor_run["solver"],
-        "da_solver": da_run["solver"] if da_run else None,
-        "rt_solver": rt_run["solver"] if rt_run else None,
-        "rt_solve_seconds": rt_run["solve_seconds"] if rt_run else 0.0,
+        "solver": anchor_run["solver"], "da_solver": da_run["solver"] if da_run else None,
+        "rt_solver": rt_run["solver"] if rt_run else None, "rt_solve_seconds": rt_run["solve_seconds"] if rt_run else 0.0,
         "cycle_cap_unenforced": bool(da_unenforced or rt_unenforced),
         "cycle_cap_violations": (da_run["cycle_cap_violations"] if da_run else 0) + (rt_run["cycle_cap_violations"] if rt_run else 0),
         "milp_days_count": (da_run["milp_days_count"] if da_run else 0) + (rt_run["milp_days_count"] if rt_run else 0),
         "soc_violations": (da_run["soc_violations"] if da_run else 0) + (rt_run["soc_violations"] if rt_run else 0),
+        "chatter_reversals_count": anchor_run["chatter_reversals_count"],
+        "da_chatter_reversals_count": da_run["chatter_reversals_count"] if da_run else 0,
+        "rt_chatter_reversals_count": rt_run["chatter_reversals_count"] if rt_run else 0,
     }
 
-    anchors = build_anchors(scenarios, da_run is not None, quality)
     summary: dict[str, Any] = {
-        "schema_version": SCHEMA_VERSION,
-        "engine": "spot_backtest",
-        "table_file": "spot.table.md",
-        "params": params,
-        "data_quality": quality,
-        "solver_info": solver_info,
-        "scenarios": scenarios,
-        "anchors": anchors,
+        "schema_version": SCHEMA_VERSION, "engine": "spot_backtest", "table_file": "spot.table.md",
+        "params": params, "data_quality": quality, "solver_info": solver_info, "c1_limits": c1_limits,
+        "scenarios": scenarios, "anchors": build_anchors(scenarios, da_run is not None, quality),
     }
 
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "backtest_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
     with (out_dir / "daily_dispatch_schedule.csv").open("w", encoding="utf-8-sig", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=DAILY_CSV_HEADER)
         writer.writeheader()
         for row in anchor_run["schedule"]:
             writer.writerow({k: row[k] for k in DAILY_CSV_HEADER})
+    (out_dir / "spot.table.md").write_text(render_spot_table(summary), encoding="utf-8")
 
-    table_md = render_spot_table(summary)
-    (out_dir / "spot.table.md").write_text(table_md, encoding="utf-8")
+    if emit_dashboard:
+        payload = _build_dashboard_payload(summary, days_data, da_run, rt_run, anchor_run, stress_valid, stress_overrides, c1_limits, ann_factor)
+        _write_dashboard_html(out_dir, payload)
+
+    if out_dir.parent.name == "modules" and (out_dir.parent.parent / "file_manifest.json").is_file():
+        try:
+            try:
+                from scripts import doc_tool
+            except ImportError:
+                import doc_tool  # type: ignore[no-redef]
+            rec_fn = getattr(doc_tool, "record_executed_module", None)
+            if callable(rec_fn):
+                rec_fn(out_dir.parent.parent, "spot_backtest", "ready")
+        except Exception:
+            pass
     return summary
 
 
@@ -1134,26 +1304,45 @@ def build_anchors(scenarios: dict[str, dict[str, Any]], has_da: bool, quality: d
     ]
     headline_keys = {"da_causal_baseline", "stress_b_assessment"} if has_da else {"rt_upper_bound", "stress_b_assessment"}
     for key, sc in scenarios.items():
-        if sc.get("status") != "computed":
-            continue
-        anchors.append({"key": f"{key}_annual_revenue_wan", "value": sc["annual_revenue_wan"], "unit": "万元", "decimals": 2, "display": f"{sc['annual_revenue_wan']:.2f} 万元", "section_id": "spot_backtest", "prose": key in headline_keys})
-        anchors.append({"key": f"{key}_sample_revenue_wan", "value": sc["sample_revenue_wan"], "unit": "万元", "decimals": 2, "display": f"{sc['sample_revenue_wan']:.2f} 万元", "section_id": "spot_backtest", "prose": False})
+        if sc.get("status") == "computed":
+            anchors.append({"key": f"{key}_annual_revenue_wan", "value": sc["annual_revenue_wan"], "unit": "万元", "decimals": 2, "display": f"{sc['annual_revenue_wan']:.2f} 万元", "section_id": "spot_backtest", "prose": key in headline_keys})
+            anchors.append({"key": f"{key}_sample_revenue_wan", "value": sc["sample_revenue_wan"], "unit": "万元", "decimals": 2, "display": f"{sc['sample_revenue_wan']:.2f} 万元", "section_id": "spot_backtest", "prose": False})
     return anchors
 
 
 def render_spot_table(summary: dict[str, Any]) -> str:
-    p = summary["params"]
-    q = summary["data_quality"]
-    s_info = summary["solver_info"]
+    p, q, s_info = summary["params"], summary["data_quality"], summary["solver_info"]
     fallback_tag = "；NumPy离散DP近似（建议安装scipy）" if s_info["solver"] == "numpy_dp_fallback" else ""
+    cap_str = (
+        f"全站 {p['total_power_mw']:g} MW / {p['total_energy_mwh']:g} MWh -> 现货 {p['power_mw']:g} MW / {p['energy_mwh']:g} MWh（已扣调频预留 {p['fm_reserved_mw']:g} MW / {p['fm_reserved_mwh']:g} MWh）"
+        if p.get("fm_reserved_mw", 0.0) > 0.0 else f"{p['power_mw']:g} MW / {p['energy_mwh']:g} MWh"
+    )
+    da_up, rt_up = bool(q.get("da_upsampled_from_hourly")), bool(q.get("rt_upsampled_from_hourly"))
+    upsample_tag = f"；小时数据扩频(DA={'是' if da_up else '否'}, RT={'是' if rt_up else '否'})" if (da_up or rt_up) else ""
+    neg_tag = "禁负电价放电" if p.get("no_negative_discharge", True) else "允许负电价放电"
+    c1_info = summary.get("c1_limits") or {}
+    c1_tag = ""
+    if c1_info.get("present"):
+        if c1_info.get("enforced_in_lp"):
+            m_str = ",".join(str(m) for m in (c1_info.get("enforce_months") or []))
+            c_txt = f"{c1_info['charge_limit_mw']:g}" if (c1_info.get("charge_binding") and c1_info.get("charge_limit_mw") is not None) else "不限"
+            d_txt = f"{c1_info['discharge_limit_mw']:g}" if (c1_info.get("discharge_binding") and c1_info.get("discharge_limit_mw") is not None) else "不限"
+            c1_tag = f"｜C1约束：LP硬截断已启用（月={m_str}，时={c1_info.get('enforce_hours', '')}，充={c_txt}/放={d_txt} MW）"
+        else:
+            c1_tag = "｜C1约束：未在LP硬截断（仅看板红线参考）"
     lines = [
         "<!-- engine:spot_backtest -->",
-        f"节点：{q['node']}｜功率/容量：{p['power_mw']:.0f} MW / {p['energy_mwh']:.0f} MWh（DoD {p['dod']:.0%}，RTE {p['rte']:.0%}，年化 {p['annual_days']:.0f} 天，模式 {p['horizon']}）｜完整交易日：{q['valid_complete_days']} 天｜求解器：{s_info['solver']}（MILP 防同时充放天数：{s_info['milp_days_count']}，考核 {p['assessment_rate']:.1%} 按 {p['assessment_basis']}{fallback_tag}）",
+        (
+            f"节点：{q['node']}｜容量：{cap_str}（DoD {p['dod']:.0%}，RTE {p['rte']:.0%}，年化 {p['annual_days']:.0f} 天，模式 {p['horizon']}{upsample_tag}）"
+            f"｜完整交易日：{q['valid_complete_days']} 天｜求解器：{s_info['solver']}"
+            f"（MILP 防同时充放天数：{s_info['milp_days_count']}，反转 {s_info.get('chatter_reversals_count', 0)} 次，{neg_tag}，"
+            f"考核 {p['assessment_rate']:.1%} 按 {p['assessment_basis']}{fallback_tag}）｜口径：{p.get('fee_mode_label', '')}{c1_tag}"
+        ),
         "",
         "| 情景 | 状态 | 样本净收益(万元) | 年化净收益(万元) | 说明 |",
         "| :--- | :---: | :---: | :---: | :--- |",
     ]
-    for key, sc in summary["scenarios"].items():
+    for sc in summary["scenarios"].values():
         if sc["status"] == "N/A":
             lines.append(f"| {sc['label']} | N/A | - | - | {sc['reason']} |")
         else:
@@ -1170,39 +1359,46 @@ def render_spot_table(summary: dict[str, Any]) -> str:
 def main(argv: list[str] | None = None) -> int:
     _ensure_runtime(("openpyxl", "xlrd", "numpy", "scipy"))
     parser = argparse.ArgumentParser(description="Physical SOC-conserving spot price backtest engine.")
-    parser.add_argument("--input", type=Path, required=True)
-    parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--node", type=str, default=None)
-    parser.add_argument("--power-mw", type=float, default=100.0)
-    parser.add_argument("--energy-mwh", type=float, default=200.0)
-    parser.add_argument("--rte", type=float, default=0.85)
-    parser.add_argument("--eta-c", type=float, default=None)
-    parser.add_argument("--eta-d", type=float, default=None)
-    parser.add_argument("--dod", type=float, default=0.90)
-    parser.add_argument("--annual-days", type=float, default=330.0)
-    parser.add_argument("--max-daily-cycles", type=float, default=2.0)
-    parser.add_argument("--degradation-cost", type=float, default=0.0)
-    parser.add_argument("--horizon", choices=["continuous_rolling", "daily_reset"], default="continuous_rolling")
-    parser.add_argument("--terminal-value", choices=["persistent_morning", "zero"], default="persistent_morning")
-    parser.add_argument("--unit", choices=["auto", "yuan_per_mwh", "yuan_per_kwh"], default="auto")
-    parser.add_argument("--stress-passive-fraction", type=float, default=1.0)
-    parser.add_argument("--assessment-rate", type=float, default=0.02)
-    parser.add_argument("--assessment-basis", choices=["net_revenue", "gross_revenue"], default="net_revenue")
-    parser.add_argument("--charge-loss-rate", type=float, default=0.0)
-    parser.add_argument("--charge-surcharge", type=float, default=0.0)
-    parser.add_argument("--discharge-adder", type=float, default=0.0)
+    add = parser.add_argument
+    add("--input", type=Path, default=None); add("--da-input", type=Path, default=None); add("--rt-input", type=Path, default=None)
+    add("--out-dir", type=Path, required=True); add("--node", type=str, default=None)
+    add("--power-mw", type=float, default=100.0); add("--energy-mwh", type=float, default=200.0); add("--rte", type=float, default=0.85)
+    add("--eta-c", type=float, default=None); add("--eta-d", type=float, default=None); add("--dod", type=float, default=0.90)
+    add("--annual-days", type=float, default=330.0); add("--max-daily-cycles", type=float, default=2.0); add("--degradation-cost", type=float, default=0.0)
+    add("--horizon", choices=["continuous_rolling", "daily_reset"], default="continuous_rolling")
+    add("--terminal-value", choices=["persistent_morning", "zero"], default="persistent_morning")
+    add("--unit", choices=["auto", "yuan_per_mwh", "yuan_per_kwh"], default="auto")
+    add("--stress-passive-fraction", type=float, default=1.0); add("--assessment-rate", type=float, default=0.02)
+    add("--assessment-basis", choices=["net_revenue", "gross_revenue"], default="net_revenue")
+    add("--charge-loss-rate", type=float, default=0.0); add("--discharge-loss-rate", type=float, default=0.0)
+    add("--charge-surcharge", type=float, default=0.0); add("--discharge-adder", type=float, default=0.0)
+    add("--allow-negative-discharge", action="store_true", default=False)
+    add("--fm-reserved-mw", type=float, default=0.0); add("--fm-reserved-ratio", type=float, default=0.0)
+    add("--c1-summary", type=Path, default=None); add("--enforce-c1-cap", action="store_true", default=False)
+    add("--c1-months", type=str, default="6,7,8,9"); add("--c1-hours", type=str, default="10-22")
+    add("--emit-dashboard", dest="emit_dashboard", action="store_true", default=True)
+    add("--no-dashboard", dest="emit_dashboard", action="store_false")
     args = parser.parse_args(argv)
 
-    res = run_backtest(
-        input_path=args.input, out_dir=args.out_dir, node=args.node, power_mw=args.power_mw,
-        energy_mwh=args.energy_mwh, rte=args.rte, eta_c=args.eta_c, eta_d=args.eta_d, dod=args.dod,
-        annual_days=args.annual_days, max_daily_cycles=args.max_daily_cycles,
-        degradation_cost=args.degradation_cost, horizon=args.horizon, terminal_value=args.terminal_value,
-        unit=args.unit, stress_passive_fraction=args.stress_passive_fraction,
-        assessment_rate=args.assessment_rate, assessment_basis=args.assessment_basis,
-        charge_loss_rate=args.charge_loss_rate, charge_surcharge=args.charge_surcharge,
-        discharge_adder=args.discharge_adder,
-    )
+    try:
+        res = run_backtest(
+            input_path=args.input, out_dir=args.out_dir, node=args.node, power_mw=args.power_mw,
+            energy_mwh=args.energy_mwh, rte=args.rte, eta_c=args.eta_c, eta_d=args.eta_d, dod=args.dod,
+            annual_days=args.annual_days, max_daily_cycles=args.max_daily_cycles,
+            degradation_cost=args.degradation_cost, horizon=args.horizon, terminal_value=args.terminal_value,
+            unit=args.unit, stress_passive_fraction=args.stress_passive_fraction,
+            assessment_rate=args.assessment_rate, assessment_basis=args.assessment_basis,
+            charge_loss_rate=args.charge_loss_rate, charge_surcharge=args.charge_surcharge,
+            discharge_adder=args.discharge_adder, discharge_loss_rate=args.discharge_loss_rate,
+            no_negative_discharge=not args.allow_negative_discharge,
+            da_input_path=args.da_input, rt_input_path=args.rt_input,
+            fm_reserved_mw=args.fm_reserved_mw, fm_reserved_ratio=args.fm_reserved_ratio,
+            c1_summary_path=args.c1_summary, emit_dashboard=args.emit_dashboard,
+            enforce_c1_cap=args.enforce_c1_cap, c1_months=args.c1_months, c1_hours=args.c1_hours,
+        )
+    except ValueError as exc:
+        print(f"参数校验失败：{exc}", file=sys.stderr)
+        return 2
     print(json.dumps({"engine": "spot_backtest", "node": res["data_quality"]["node"], "valid_complete_days": res["data_quality"]["valid_complete_days"], "solver": res["solver_info"]["solver"]}, ensure_ascii=False))
     return 0
 
