@@ -3,7 +3,7 @@ name: lease-project-scan
 description: Scan already-unzipped China financial leasing project folders into a Chinese takeaway report and structured evidence pack. Use when the user provides a local project folder, 租赁项目资料, 尽调材料, or asks for 项目结构梳理, 重点核验报告, 十分钟 Takeaway, 承租人/担保/EPC/备案/接入/征信/政策 analysis for commercial PV, distributed PV, 工商业光伏, grid storage, 电网侧独立储能, 共享储能, 大储, or onshore/offshore wind projects.
 ---
 
-# Lease Project Scan (v3.4)
+# Lease Project Scan (v3.5)
 
 Produce an evidence-linked Chinese `重点核验报告.md` from an already-unzipped project folder. Source files are strictly read-only. Complete contracts cover `commercial_pv`, `grid_storage`, and `wind_power` (`onshore_centralized` subtype); `commercial_storage` and `heavy_truck_charging` output an intake note.
 
@@ -105,3 +105,4 @@ Classify `commercial_pv`, `grid_storage`, `wind_power`, `commercial_storage`, `h
 - [references/official-source-seeds.md](references/official-source-seeds.md): official national and provincial policy retrieval seeds.
 - [references/deep-review-checklist.md](references/deep-review-checklist.md): `deep` mode independent read-only review checklist.
 - [references/external-power-bill-results.md](references/external-power-bill-results.md): optional external power-bill import rules.
+- [assets/spot-dashboard-ui-spec.md](assets/spot-dashboard-ui-spec.md): Editorial Audit Terminal v1.0 UI design specification & QA gates for 96-slot spot audit dashboards and multi-tab synthesis dashboards.

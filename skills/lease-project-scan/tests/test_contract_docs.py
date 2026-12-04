@@ -68,7 +68,12 @@ class ContractDocsTest(unittest.TestCase):
         docs_total = sum(v for k, v in counts.items() if k == "SKILL.md" or k.startswith("references/"))
         total = sum(counts.values())
         self.assertLessEqual(docs_total, 1000, f"Docs line count {docs_total} exceeds 1000: {counts}")
-        self.assertLessEqual(total, 6500, f"Total production line count {total} exceeds 6500: {counts}")
+        self.assertLessEqual(total, 6800, f"Total production line count {total} exceeds 6800: {counts}")
+        self.assertLessEqual(
+            counts["scripts/spot_price_backtest.py"],
+            1750,
+            f"spot_price_backtest.py line count {counts['scripts/spot_price_backtest.py']} exceeds 1750",
+        )
 
     def test_required_scripts_exist_and_referenced_in_skill(self) -> None:
         skill_text = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
@@ -144,10 +149,15 @@ class ContractDocsTest(unittest.TestCase):
         self.assertIsNotNone(m_price, "Missing viewBox on svgPrice")
         self.assertIsNotNone(m_disp, "Missing viewBox on svgDispatch")
         self.assertGreater(int(m_price.group(1)), int(m_disp.group(1)))
-        for required_tok in ("日前出清基准", "实时出清上限", "倒挂日被动受罚", "layerPowerBars", "layerSocLine"):
-            self.assertIn(required_tok, html_text, f"Missing v3.4.2 dashboard token {required_tok!r}")
-        for removed_tok in ("MILP纠偏日", "Stress A强调用"):
-            self.assertNotIn(removed_tok, html_text, f"Legacy debug token {removed_tok!r} must be removed")
+        for required_tok in (
+            "日前出清基准", "实时出清上限", "倒挂日被动受罚", "layerPowerBars", "layerSocLine",
+            "joint_clearing_upper_bound", "rt_upper_bound", "da_causal_baseline",
+            "capture_75pct", "capture_50pct", "capture_25pct", "da_realized_baseline",
+            "stress_a_passive_inverted", "stress_b_assessment", "betaSlider", "tsDrawer",
+        ):
+            self.assertIn(required_tok, html_text, f"Missing v3.5 dashboard token {required_tok!r}")
+        for removed_tok in ("MILP纠偏日", "Stress A强调用", "da_exec_beta", "scenarios_summary_8"):
+            self.assertNotIn(removed_tok, html_text, f"Legacy or deprecated token {removed_tok!r} must be removed")
 
 
 if __name__ == "__main__":
