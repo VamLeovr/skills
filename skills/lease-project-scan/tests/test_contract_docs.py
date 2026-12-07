@@ -159,6 +159,15 @@ class ContractDocsTest(unittest.TestCase):
         for removed_tok in ("MILP纠偏日", "Stress A强调用", "da_exec_beta", "scenarios_summary_8"):
             self.assertNotIn(removed_tok, html_text, f"Legacy or deprecated token {removed_tok!r} must be removed")
 
+    def test_spot_dashboard_ui_spec_contract(self) -> None:
+        spec_path = SKILL_DIR / "assets" / "spot-dashboard-ui-spec.md"
+        self.assertTrue(spec_path.is_file(), f"Missing UI spec: {spec_path}")
+        text = spec_path.read_text(encoding="utf-8")
+        for forbidden in ("/Users/vamlevord", "/Users/Shared/share", "~"):
+            self.assertNotIn(forbidden, text, f"Forbidden token {forbidden!r} found in spot-dashboard-ui-spec.md")
+        for required in ("M1-b", "M2-c", "M3-b", "M4-c", "M5-b", "M6-b", "无上限", "5.3", "5.4"):
+            self.assertIn(required, text, f"Missing 4-Tab spec section/token {required!r}")
+
 
 if __name__ == "__main__":
     unittest.main()
