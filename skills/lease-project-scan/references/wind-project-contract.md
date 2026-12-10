@@ -1,6 +1,6 @@
 # Wind Project Report Contract
 
-Use this contract when `project_type=wind_power` (full contract for `onshore_centralized`; other subtypes retain shared sections and mark subtype gaps explicitly). Inherit shared header, Obsidian evidence format (`[F-001](#f-001)` + `## 证据索引`), engine embedding (`<!-- engine:<name> -->...<!-- /engine -->`), no privacy redaction, and the **5 Mandatory Cross-Check Baselines** from [report-contract.md](report-contract.md).
+Use this contract when `project_type=wind_power` (full contract for `onshore_centralized`; other subtypes retain shared sections and mark subtype gaps explicitly). Inherit the Obsidian Callout status header, bidirectional block-link evidence format (`finalize_obsidian.py` -> `[[#^F-001|[F-001]]]` + `## 证据索引`), engine embedding (`<!-- engine:<name> -->...<!-- /engine -->`), no privacy redaction, and the **5 Mandatory Cross-Check Baselines** from [report-contract.md](report-contract.md).
 
 ## 1. Decision Model & Technology Boundaries
 

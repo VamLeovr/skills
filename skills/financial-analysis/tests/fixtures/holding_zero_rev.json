@@ -1,0 +1,138 @@
+{
+  "bundle_version": "financial-evidence.v1",
+  "subject": {
+    "name": "示例控股投资有限公司",
+    "scope": "consolidated",
+    "uscc": "91000000000000003C"
+  },
+  "unit_policy": {
+    "default_currency": "CNY",
+    "default_unit": "yuan",
+    "source_decimals": 2
+  },
+  "periods": [
+    {
+      "period_id": "2025FY_cons",
+      "label": "2025FY_cons",
+      "as_of": "2025-12-31",
+      "period_type": "annual",
+      "scope": "consolidated",
+      "audit_status": "audited",
+      "accounting_standard": "cas_general",
+      "statement_format": "cas_2019",
+      "sign_convention": "cas_signed",
+      "consolidation_workpaper_provided": false,
+      "statements": {
+        "balance_sheet": {
+          "ending": {
+            "monetary_funds": "50000000.00",
+            "accounts_receivable": "20000000.00",
+            "current_assets_total": "70000000.00",
+            "fixed_assets": "330000000.00",
+            "non_current_assets_total": "330000000.00",
+            "total_assets": "400000000.00",
+            "accounts_payable": "30000000.00",
+            "current_liabilities_total": "30000000.00",
+            "long_term_borrowings": "200000000.00",
+            "non_current_liabilities_total": "200000000.00",
+            "total_liabilities": "230000000.00",
+            "paid_in_capital": "100000000.00",
+            "retained_earnings": "60000000.00",
+            "equity_attributable_to_parent": "160000000.00",
+            "minority_interest": "10000000.00",
+            "total_equity": "170000000.00"
+          }
+        },
+        "income_statement": {
+          "revenue": "120000000.00",
+          "operating_cost": "80000000.00",
+          "admin_expenses": "10000000.00",
+          "finance_expenses": "8000000.00",
+          "operating_profit": "22000000.00",
+          "total_profit": "22000000.00",
+          "income_tax_expense": "2000000.00",
+          "net_profit": "20000000.00",
+          "net_profit_attributable_to_parent": "18000000.00",
+          "minority_profit": "2000000.00"
+        }
+      }
+    },
+    {
+      "period_id": "2025FY_parent",
+      "label": "2025FY_parent",
+      "as_of": "2025-12-31",
+      "period_type": "annual",
+      "scope": "parent_standalone",
+      "audit_status": "unaudited",
+      "accounting_standard": "cas_small_enterprise",
+      "statement_format": "cas_small",
+      "sign_convention": "cas_signed",
+      "statements": {
+        "balance_sheet": {
+          "ending": {
+            "monetary_funds": "5000000.00",
+            "short_term_investments": "2000000.00",
+            "other_receivables": "23000000.00",
+            "current_assets_total": "30000000.00",
+            "long_term_equity_investments": "90000000.00",
+            "fixed_assets_book_value": "5000000.00",
+            "non_current_assets_total": "95000000.00",
+            "total_assets": "125000000.00",
+            "profits_payable": "1000000.00",
+            "other_payables": "4000000.00",
+            "current_liabilities_total": "5000000.00",
+            "non_current_liabilities_total": "0.00",
+            "total_liabilities": "5000000.00",
+            "paid_in_capital": "100000000.00",
+            "retained_earnings": "20000000.00",
+            "total_equity": "120000000.00"
+          }
+        },
+        "income_statement": {
+          "revenue": "0.00",
+          "operating_cost": "0.00",
+          "admin_expenses": "1000000.00",
+          "rd_expenses": "200000.00",
+          "finance_expenses": "-100000.00",
+          "net_interest_expense_small": "-100000.00",
+          "investment_income": "2000000.00",
+          "operating_profit": "1100000.00",
+          "total_profit": "1100000.00",
+          "income_tax_expense": "0.00",
+          "net_profit": "1100000.00"
+        },
+        "cash_flow_statement": {
+          "other_operating_inflow": "200000.00",
+          "cash_paid_to_employees": "800000.00",
+          "operating_net": "-600000.00",
+          "cash_from_investment_income": "2000000.00",
+          "investing_net": "2000000.00",
+          "cash_from_borrowings": "0.00",
+          "cash_paid_for_interest_small": "100000.00",
+          "cash_paid_for_profit_distribution_small": "400000.00",
+          "financing_net": "-500000.00",
+          "net_increase_in_cash": "900000.00",
+          "opening_cash_equivalents": "4100000.00",
+          "ending_cash_equivalents": "5000000.00"
+        },
+        "cash_flow_supplement": {
+          "net_profit": "1100000.00",
+          "adjustments": {
+            "depreciation_fixed_assets": "300000.00",
+            "investment_loss": "-2000000.00"
+          },
+          "operating_net_indirect": "-600000.00"
+        }
+      },
+      "bank_flow_summary": {
+        "as_of": "2025-12-31",
+        "unit": "yuan",
+        "accounts_coverage": "partial_coverage_limited",
+        "covered_account_count": 2,
+        "ending_balance_total": "1200000.00",
+        "source_ref": "2个主要结算户流水"
+      }
+    }
+  ],
+  "sources": ["合成轻资产控股平台报表"]
+}

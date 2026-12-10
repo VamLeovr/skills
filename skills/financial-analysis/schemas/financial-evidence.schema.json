@@ -3,14 +3,268 @@
   "title": "financial evidence bundle v1",
   "type": "object",
   "required": ["bundle_version", "subject", "periods", "sources"],
+  "$defs": {
+    "amountValue": {
+      "oneOf": [
+        {"type": "number"},
+        {"type": "string"},
+        {"type": "null"}
+      ]
+    },
+    "amountMap": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/amountValue"}
+    },
+    "subtotalsMapEntry": {
+      "oneOf": [
+        {"type": "string", "minLength": 1},
+        {
+          "type": "object",
+          "required": ["group"],
+          "properties": {
+            "group": {"type": "string", "minLength": 1},
+            "sign": {"enum": [1, -1]}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "subtotalsMap": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/subtotalsMapEntry"}
+    },
+    "noteItem": {
+      "type": "object",
+      "required": ["amount"],
+      "properties": {
+        "label": {"type": "string"},
+        "amount": {"$ref": "#/$defs/amountValue"},
+        "restricted": {"type": "boolean"},
+        "non_cash_equivalent": {"type": "boolean"},
+        "category": {"type": ["string", "null"]},
+        "share_pct": {"$ref": "#/$defs/amountValue"}
+      }
+    },
+    "equityMatrix": {
+      "type": "object",
+      "properties": {
+        "prior_year_end": {"$ref": "#/$defs/amountMap"},
+        "beginning_adjustments": {
+          "type": "object",
+          "properties": {
+            "policy_change": {"$ref": "#/$defs/amountMap"},
+            "error_correction": {"$ref": "#/$defs/amountMap"},
+            "ucc_combination": {"$ref": "#/$defs/amountMap"},
+            "other": {"$ref": "#/$defs/amountMap"}
+          },
+          "additionalProperties": false
+        },
+        "opening": {"$ref": "#/$defs/amountMap"},
+        "movements": {
+          "type": "object",
+          "properties": {
+            "total_comprehensive_income": {"$ref": "#/$defs/amountMap"},
+            "owner_contributions_and_reductions": {"$ref": "#/$defs/amountMap"},
+            "profit_distribution": {"$ref": "#/$defs/amountMap"},
+            "internal_transfers": {"$ref": "#/$defs/amountMap"},
+            "special_reserve_net": {"$ref": "#/$defs/amountMap"},
+            "other_adjustments": {"$ref": "#/$defs/amountMap"}
+          },
+          "additionalProperties": false
+        },
+        "movement_details": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {"$ref": "#/$defs/amountMap"}
+          }
+        },
+        "ending": {"$ref": "#/$defs/amountMap"}
+      }
+    },
+    "defectWaiver": {
+      "type": "object",
+      "required": ["check_ids", "reason", "refs"],
+      "properties": {
+        "check_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "reason": {"type": "string", "minLength": 1},
+        "refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  },
   "properties": {
     "bundle_version": {"const": "financial-evidence.v1"},
-    "subject": {"type": "object", "required": ["name", "scope"]},
-    "periods": {"type": "array"},
+    "subject": {
+      "type": "object",
+      "required": ["name", "scope"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "scope": {"type": "string", "minLength": 1},
+        "uscc": {"type": ["string", "null"]}
+      }
+    },
+    "unit_policy": {
+      "type": "object",
+      "properties": {
+        "default_currency": {"type": "string"},
+        "default_unit": {"type": "string"},
+        "source_decimals": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
+    "periods": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["as_of", "audit_status"],
+        "properties": {
+          "period_id": {"type": ["string", "null"]},
+          "label": {"type": ["string", "null"]},
+          "as_of": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}"},
+          "period_type": {"enum": ["annual", "interim"]},
+          "scope": {"type": ["string", "null"]},
+          "audit_status": {"enum": ["audited", "unaudited", "reported", "unknown"]},
+          "accounting_standard": {"enum": ["cas_general", "cas_small_enterprise"]},
+          "statement_format": {"enum": ["cas_2019", "cas_legacy", "cas_small"]},
+          "sign_convention": {"enum": ["cas_signed", "positive_expense"]},
+          "is_basis": {"enum": ["ytd", "single_quarter"]},
+          "unit": {"type": ["string", "null"]},
+          "source_decimals": {"type": ["integer", "null"], "minimum": 0},
+          "est_vat_rate": {"$ref": "#/$defs/amountValue"},
+          "consolidation_workpaper_provided": {"type": "boolean"},
+          "group_finance_company": {"type": ["boolean", "null"]},
+          "cash_pooling": {"type": ["boolean", "null"]},
+          "restatement": {
+            "type": "object",
+            "properties": {
+              "is_restated": {"type": "boolean"},
+              "type": {"type": ["string", "null"]},
+              "reason": {"type": ["string", "null"]},
+              "affected_accounts": {"type": "array", "items": {"type": "string"}},
+              "source_ref": {"type": ["string", "null"]}
+            }
+          },
+          "statements": {
+            "type": "object",
+            "properties": {
+              "balance_sheet": {
+                "type": "object",
+                "properties": {
+                  "partial_extraction": {"type": "boolean"},
+                  "partial_reason": {"type": ["string", "null"]},
+                  "ending": {"$ref": "#/$defs/amountMap"},
+                  "opening": {"$ref": "#/$defs/amountMap"},
+                  "memo_items": {
+                    "type": "object",
+                    "properties": {
+                      "ending": {"$ref": "#/$defs/amountMap"},
+                      "opening": {"$ref": "#/$defs/amountMap"}
+                    }
+                  },
+                  "subtotals_map": {"$ref": "#/$defs/subtotalsMap"}
+                }
+              },
+              "income_statement": {
+                "type": "object",
+                "properties": {
+                  "subtotals_map": {"$ref": "#/$defs/subtotalsMap"}
+                },
+                "additionalProperties": {"$ref": "#/$defs/amountValue"}
+              },
+              "cash_flow_statement": {
+                "type": "object",
+                "properties": {
+                  "partial_extraction": {"type": "boolean"},
+                  "partial_reason": {"type": ["string", "null"]},
+                  "subtotals_map": {"$ref": "#/$defs/subtotalsMap"}
+                },
+                "additionalProperties": {"$ref": "#/$defs/amountValue"}
+              },
+              "cash_flow_supplement": {
+                "type": "object",
+                "properties": {
+                  "adjustments": {"$ref": "#/$defs/amountMap"}
+                }
+              },
+              "equity_changes": {
+                "type": "object",
+                "properties": {
+                  "matrix": {"$ref": "#/$defs/equityMatrix"}
+                }
+              }
+            }
+          },
+          "notes_breakdowns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["note_id", "target_statement", "target_account", "structure"],
+              "properties": {
+                "note_id": {"type": "string"},
+                "target_statement": {"enum": ["balance_sheet", "income_statement", "cash_flow_statement"]},
+                "target_account": {"type": "string"},
+                "note_scope": {"enum": ["general_breakdown", "cash_and_equivalents_composition"]},
+                "unit": {"type": ["string", "null"]},
+                "source_decimals": {"type": ["integer", "null"], "minimum": 0},
+                "structure": {"enum": ["sum", "net_after_allowance", "net_after_reclass", "top5_only"]},
+                "gross_balance": {"$ref": "#/$defs/amountValue"},
+                "components": {"type": "array", "items": {"$ref": "#/$defs/noteItem"}},
+                "deductions": {"type": "array", "items": {"$ref": "#/$defs/noteItem"}},
+                "top5": {"type": "array", "items": {"$ref": "#/$defs/noteItem"}},
+                "source_ref": {"type": ["string", "null"]}
+              }
+            }
+          },
+          "contingencies": {
+            "type": "object",
+            "properties": {
+              "external_guarantee_balance": {"$ref": "#/$defs/amountValue"},
+              "external_guarantee_disclosed": {"type": "boolean"},
+              "no_material_contingency_stated": {"type": "boolean"},
+              "source_ref": {"type": ["string", "null"]}
+            }
+          },
+          "bank_flow_summary": {
+            "type": ["object", "null"],
+            "properties": {
+              "as_of": {"type": "string"},
+              "unit": {"type": ["string", "null"]},
+              "accounts_coverage": {"enum": ["complete_confirmed", "partial_coverage_limited", "unknown"]},
+              "covered_account_count": {"type": ["integer", "null"], "minimum": 0},
+              "ending_balance_total": {"$ref": "#/$defs/amountValue"},
+              "source_ref": {"type": ["string", "null"]}
+            }
+          }
+        }
+      }
+    },
     "statements": {"type": "object"},
     "ratios": {"type": "array"},
     "risk_signals": {"type": "array"},
     "challenge_results": {"type": "array"},
+    "reconciliation": {
+      "type": "object",
+      "properties": {
+        "engine_version": {"type": "string"},
+        "summary_status": {
+          "enum": ["pass", "pass_with_coverage_gaps", "pass_with_warnings", "hard_fail", "upstream_creditbundle_fail"]
+        },
+        "input_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "executed_checks": {"type": "integer", "minimum": 1},
+        "periods_with_bs03": {"type": "array", "items": {"type": "string"}},
+        "hard_fails": {"type": "integer", "minimum": 0},
+        "hard_fail_check_ids": {"type": "array", "items": {"type": "string"}},
+        "upstream_creditbundle_fails": {"type": "integer", "minimum": 0},
+        "defect_waivers": {"type": "array", "items": {"$ref": "#/$defs/defectWaiver"}}
+      }
+    },
     "sources": {"type": "array"}
   }
 }

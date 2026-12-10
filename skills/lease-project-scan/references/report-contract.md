@@ -4,18 +4,19 @@ Use this contract for shared reporting rules across all project types, and as th
 
 ## 1. Shared Status Header & Evidence Format
 
-Every `重点核验报告.md` begins with one `# <项目名称> 重点核验报告` H1 title (no second `# ` heading anywhere in the body) followed by the status header:
+Every `重点核验报告.md` begins with one `# <项目名称> 重点核验报告` H1 title (no second `# ` heading anywhere in the body) followed by an Obsidian-friendly status callout (or blockquote list):
 
 ```markdown
-> 运行模式：quick_takeaway | standard | deep
-> 报告阶段：preview | partial_final | final
-> 专业模块：征信 ready | 政策 ready | 外部电费 skipped（按实际执行模块填写）
-> 覆盖率：文件 X/Y 份可读；PDF 低文本/扫描页已读 A/B 页
-> 本报告可用于：客户经理重点核验底稿
+> [!info] 核验状态与覆盖边界
+> - **运行模式**：quick_takeaway | standard | deep
+> - **报告阶段**：preview | partial_final | final
+> - **专业模块**：征信 ready | 政策 ready | 外部电费 skipped（按实际执行模块填写）
+> - **覆盖率**：文件 X/Y 份可读；PDF 低文本/扫描页已读 A/B 页
+> - **本报告可用于**：客户经理重点核验底稿
 ```
 
 - `报告阶段：final` is permitted **only** when every planned/executed module is `ready` (or `skipped_reason=out_of_scope_single_file` in `file_manifest.json`). Otherwise use `partial_final`.
-- **Evidence Citations & ID Prefixes**: Cite nearby in prose/tables as `[F-001](#f-001)` or `[E-001](#e-001)` (never double brackets `[[F-001]]`). Use `F-` exclusively for `local` first-hand files and `E-` exclusively for `engine` and `web` sources. Define every cited ID in `## 证据索引` using `### F-001` headings (or structured `| F-001 |` table rows) and record matching rows in `evidence_index.csv`. Never cite `prior_derived` files.
+- **Obsidian Bidirectional Evidence Format**: Draft inline citations cleanly as `[^F-001]` / `[^E-001]` (or `[F-001](#f-001)`) and define every cited ID in `## 证据索引` (list items `[^F-001]: ...`, `- **F-001** ...`, or table rows), then run `python3 scripts/finalize_obsidian.py --report <run_dir>/重点核验报告.md` to compile into Obsidian bidirectional block links (`[[#^F-001|[F-001]]]` in prose/lists, `[[#^F-001\|[F-001]]]` inside tables, separated by a single space between adjacent citations, with `^pNN` block IDs, blank-line-separated `^tNN` table IDs, and `- **F-001** ... · ↩ [[#^p01|0]] ^F-001` backlink definitions). Use `F-` exclusively for `local` first-hand files and `E-` exclusively for `engine` and `web` sources, matching `evidence_index.csv`. Keep table cells concise for Obsidian readable line width (`700px`), placing long derivations or itemized details in bullet lists beneath each table, and keep CJK units outside `$...$` MathJax spans. Never cite `prior_derived` files.
 - **Temporal Reference Consistency**: Evaluate every start date, commissioning milestone, and payment due date against the report run date (`retrieved_at`); label past milestones `"已逾期 X 个月 / X 天"`, forbidding stale future wording (such as `"仅剩数月"`) copied from historical drafts.
 - **New Rules Override Historical Files**: When historical project files conflict with current official formal rules retrieved online, apply the current official rules across every section and mark `"项目所附历史文件口径已于 X 年 X 月被新规替代"`.
 - **Expression Discipline**: State conclusions directly in affirmative phrasing; forbid contrastive negation patterns (“非 X 即 Y / X 而非 Y”对比否定句式), use `"至"` or spaced `" - "` for numeric/date ranges, and keep prose/engine tables free of bare 波浪号 (`~`).

@@ -139,7 +139,7 @@ Produced by `scripts/report_lint.py`:
 ```
 
 - **6 Hard Blocks (exit 2)**:
-  1. `evidence_anchor_integrity`: broken `#f-xxx`/`#e-xxx`, `[[F-001]]` double brackets, `prior_derived` cited in `evidence_index.csv`, or non-`;` separator in `risk_register.csv`.
+  1. `evidence_anchor_integrity`: broken/uncompiled anchors, bare `[[F-001]]` double brackets, unescaped `|` in table citations or invalid `\|` in prose, broken Obsidian `^pNN`/`^tNN` backlinks, `prior_derived` cited in `evidence_index.csv`, or non-`;` separator in `risk_register.csv`.
   2. `status_header_consistency`: missing header fields, or `报告阶段：final` while any module is `partial`/`failed`/`blocked` (except `out_of_scope_single_file`).
   3. `raw_json_leak`: raw JSON object literal outside fenced/inline code.
   4. `heading_hierarchy`: more than one `# ` H1 heading outside code fences.

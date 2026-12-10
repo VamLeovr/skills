@@ -1,0 +1,36 @@
+{
+  "bundle_version": "creditbundle.v1",
+  "subject": {
+    "name": "示例控股投资有限公司",
+    "scope": "parent_standalone",
+    "uscc": "91000000000000003C"
+  },
+  "unit_policy": {
+    "canonical_unit": "yuan"
+  },
+  "as_of": {
+    "credit_report": "2025-12-31",
+    "bank_ledger": null
+  },
+  "credit_report": {
+    "direct_unsettled": [],
+    "other_borrower_responsibility": [
+      {
+        "record_id": "OB-001",
+        "normalized_fields": {
+          "responsibility_amount": "80000000.00"
+        },
+        "source_ref": "credit_holding.pdf#4"
+      }
+    ],
+    "guarantee_transaction_responsibility": [
+      {
+        "record_id": "GT-001",
+        "normalized_fields": {
+          "guarantee_amount": "30000000.00"
+        },
+        "source_ref": "credit_holding.pdf#5"
+      }
+    ]
+  }
+}

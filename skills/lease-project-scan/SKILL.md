@@ -12,12 +12,13 @@ Produce an evidence-linked Chinese `重点核验报告.md` from an already-unzip
 1. **Deterministic I/O (`scripts/doc_tool.py`)**: runtime probe, file indexing, text extraction, page rendering, OCR fallback, and atomic `record-module` manifest tracking.
 2. **Deterministic Math/Audit Engines**: `scripts/grid_access_c1.py` (C1 bidirectional access check), `scripts/spot_price_backtest.py` (continuous SOC LP/MILP backtest with FM capacity split, dual-file DA/RT input, bilateral fee mapping, and offline audit dashboard), `scripts/workbook_audit.py` (Excel formula/candidate/error-code audit).
 3. **Agent Direct Composition**: follow the mandatory execution order below, run live official policy search (via [references/official-source-seeds.md](references/official-source-seeds.md)), and write `重点核验报告.md`, `evidence_index.csv`, and `risk_register.csv` directly.
-4. **Deterministic Quality Gate (`scripts/report_lint.py`)**: validates anchors, `F-`/`E-` prefixes, status header, section hierarchy, math/tilde escaping, temporal consistency, and engine table/prose numeric parity.
+4. **Deterministic Obsidian Compiler (`scripts/finalize_obsidian.py`)**: compiles citations (`[^F-001]` / `[F-001](#f-001)`) and `## 证据索引` entries into Obsidian bidirectional block links (`[[#^F-001|[F-001]]]`, table-escaped `\|`, `^pNN`/`^tNN` anchors, and `- **F-001** ... · ↩ [[#^p01|0]] ^F-001`).
+5. **Deterministic Quality Gate (`scripts/report_lint.py`)**: validates bidirectional Obsidian or legacy anchors, `F-`/`E-` prefixes, status header, section hierarchy, math/tilde escaping, temporal consistency, and engine table/prose numeric parity.
 
 ## Execution Order & Policy Override Rules
 
 1. **Mandatory Execution Order**:
-   `doc_tool.py probe` (read `manifest_summary.md`) -> **live official online policy search** (mandatory for `standard` and `deep`) -> core file text extraction and visual reading of key scanned pages -> run triggered deterministic engines (`grid_access_c1.py`, `spot_price_backtest.py`, `workbook_audit.py`) -> compose `重点核验报告.md` + `evidence_index.csv` + `risk_register.csv` -> pass `report_lint.py` (`exit 0`) -> (`deep` mode only: spawn independent read-only review subagent, revise, and re-run `report_lint.py`).
+   `doc_tool.py probe` (read `manifest_summary.md`) -> **live official online policy search** (mandatory for `standard` and `deep`) -> core file text extraction and visual reading of key scanned pages -> run triggered deterministic engines (`grid_access_c1.py`, `spot_price_backtest.py`, `workbook_audit.py`) -> compose `重点核验报告.md` + `evidence_index.csv` + `risk_register.csv` -> run `finalize_obsidian.py` -> pass `report_lint.py` (`exit 0`) -> (`deep` mode only: spawn independent read-only review subagent, revise, and re-compile/re-run `report_lint.py`).
 2. **New Rules Override Historical Project Files (Iron Rule)**:
    When historical grid-access review minutes, feasibility study assumptions, or client models inside the project folder conflict with **currently effective official formal rules** retrieved online, **every section** of the report (including Section 0 Takeaway, Section 5 access/dispatch rules, Section 6 revenue/backtest audit, Section 8 policy scan, and Section 10 risk register) uniformly adopts the current official rules as the governing basis and notes `"项目所附历史文件口径已于 X 年 X 月被新规替代"` at the corresponding point. Self-contradiction—citing repealed rules in Sections 0/5/6 while listing current rules in Sections 8/9—is strictly prohibited.
 
@@ -34,6 +35,7 @@ python3 scripts/spot_price_backtest.py --input <excel> --out-dir <run_dir>/modul
 # Dual-file DA/RT & FM capacity split / C1 limit injection:
 # python3 scripts/spot_price_backtest.py --da-input <da> --rt-input <rt> --out-dir <run_dir>/modules/spot_backtest --node <node> [--fm-reserved-mw <mw> | --fm-reserved-ratio <r>] [--c1-summary <c1_results.json>] [--enforce-c1-cap --c1-months 6,7,8,9 --c1-hours 10-22]
 python3 scripts/workbook_audit.py --input <excel> --out-dir <run_dir>/modules/feasibility
+python3 scripts/finalize_obsidian.py --report <run_dir>/重点核验报告.md
 python3 scripts/report_lint.py --report <run_dir>/重点核验报告.md --run <run_dir>
 ```
 
@@ -92,8 +94,8 @@ Classify `commercial_pv`, `grid_storage`, `wind_power`, `commercial_storage`, `h
 
 - **Embed Engine Tables**: Copy each executed engine's `.table.md` verbatim inside `<!-- engine:<name> -->...<!-- /engine -->` (`c1`, `spot_backtest`, `workbook_audit`). `report_lint.py` enforces exact numeric multiset parity and checks `prose: true` anchors. 多组现货对照目录可落盘于 `modules/spot_backtest_<tag>/`；正文仅需展示主表 `<!-- engine:spot_backtest -->`，若正文需同表对照展示辅组，嵌入 `<!-- engine:spot_backtest:<tag> -->...<!-- /engine -->`。
 - **No Privacy Redaction**: Keep natural person names, roles, and bank account verification details intact.
-- **Status Header Rule**: Top header requires `运行模式`, `报告阶段`, `专业模块`, `覆盖率`. `报告阶段：final` is allowed **only** when every planned/executed module is `ready` (or `skipped_reason=out_of_scope_single_file`); otherwise use `partial_final`.
-- **Mandatory Gate**: Run `python3 scripts/report_lint.py --report <run_dir>/重点核验报告.md --run <run_dir>` before delivery and resolve all hard blocks (`exit 2`) until `exit 0`.
+- **Status Header Rule**: Top header requires `运行模式`, `报告阶段`, `专业模块`, `覆盖率` (recommended Obsidian Callout `> [!info] 核验状态与覆盖边界` with `> - **字段**：值`). `报告阶段：final` is allowed **only** when every planned/executed module is `ready` (or `skipped_reason=out_of_scope_single_file`); otherwise use `partial_final`.
+- **Mandatory Gate**: Run `python3 scripts/finalize_obsidian.py --report <run_dir>/重点核验报告.md` then `python3 scripts/report_lint.py --report <run_dir>/重点核验报告.md --run <run_dir>` before delivery and resolve all hard blocks (`exit 2`) until `exit 0`.
 
 ## References
 

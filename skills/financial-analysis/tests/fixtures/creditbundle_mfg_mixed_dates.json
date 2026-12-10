@@ -1,0 +1,59 @@
+{
+  "bundle_version": "creditbundle.v1",
+  "subject": {
+    "name": "示例制造集团股份有限公司",
+    "scope": "consolidated",
+    "uscc": "91000000000000001A"
+  },
+  "unit_policy": {
+    "canonical_unit": "cny_yuan"
+  },
+  "as_of": {
+    "credit_report": "2026-08-03",
+    "bank_ledger": "2026-06-30"
+  },
+  "summary": {
+    "bank_ledger_used_total": "145000000.00"
+  },
+  "credit_report": {
+    "direct_unsettled": [
+      {
+        "record_id": "CR-MFG-001",
+        "normalized_fields": {
+          "product": "流动资金贷款",
+          "balance": "50000000.00",
+          "guarantee_deposit_ratio": "0"
+        },
+        "source_ref": {"file": "credit_report.pdf", "page": 3}
+      }
+    ]
+  },
+  "bank_ledger": {
+    "bank_summary": [
+      {
+        "bank_name": "示例商业银行A",
+        "as_of": "2026-06-30",
+        "credit_quota": {"value": "200000000.00", "status": "reported"},
+        "used_amount": {"value": "95000000.00", "status": "reported"},
+        "product_balances": {
+          "流动资金贷款": {"value": "50000000.00", "status": "reported"},
+          "项目贷款": {"value": "30000000.00", "status": "reported"},
+          "银行承兑汇票": {"value": "10000000.00", "status": "reported"},
+          "信用证": {"value": "5000000.00", "status": "reported"}
+        },
+        "source_ref": "授信台账20260630.xlsx#Sheet1"
+      },
+      {
+        "bank_name": "示例政策银行B",
+        "as_of": "2026-06-30",
+        "credit_quota": {"value": "100000000.00", "status": "reported"},
+        "used_amount": {"value": "50000000.00", "status": "reported"},
+        "product_balances": {
+          "固定资产贷款": {"value": "40000000.00", "status": "reported"},
+          "银行承兑汇票": {"value": "10000000.00", "status": "reported"}
+        },
+        "source_ref": "授信台账20260630.xlsx#Sheet1"
+      }
+    ]
+  }
+}

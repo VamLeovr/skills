@@ -12,6 +12,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import finalize_obsidian  # noqa: E402
 import report_lint  # noqa: E402
 
 
@@ -884,6 +885,90 @@ class TestReportLint(unittest.TestCase):
             res3 = report_lint.lint_report(report, run_dir=tmp_path)
             self.assertEqual(res3["exit_code"], 2)
             self.assertTrue(any(b["rule_id"] == "HB6" and "多重集" in b["message"] for b in res3["hard_blocks"]))
+
+    def test_finalize_obsidian_and_lint_roundtrip(self) -> None:
+        draft_md = (
+            "# Obsidian 测试储能项目重点核验报告\n\n"
+            "> [!info] 核验状态与覆盖边界\n"
+            "> - **运行模式**：standard\n"
+            "> - **报告阶段**：final\n"
+            "> - **专业模块**：电网接入 ready\n"
+            "> - **覆盖率**：文件 2/2 份可读；PDF 低文本/扫描页已读 0/0 页\n\n"
+            "## 0. 十分钟 Takeaway\n\n"
+            "* **项目画像**：已取得备案[^F-001][E-001](#e-001)。\n\n"
+            "| 序号 | 事实 | 证据 |\n"
+            "|---|---|---|\n"
+            "| 1 | 建设 200MW/400MWh | [^F-001][E-001](#e-001) |\n\n"
+            "## 1. 风险提示与待核验项\n\n"
+            "政策需关注[^E-001]。\n\n"
+            "## 证据索引\n\n"
+            "| 编号 | 来源类型 | 来源文件 / 官方链接 | 定位 | 核心证据摘要 | 检索 / 核验日期 |\n"
+            "|---|---|---|---|---|---|\n"
+            "| F-001 | local | `01_备案证.pdf` | p.1 | 建设 200MW/400MWh | 2026-12-09 |\n"
+            "| E-001 | web | https://nea.gov.cn/p.html | 第1条 | 政策口径 | 2026-12-09 |\n"
+        )
+        compiled, stats = finalize_obsidian.compile_report_text(draft_md)
+        self.assertEqual(stats["refs_compiled"], 2)
+        self.assertEqual(stats["blocks_anchored"], 2)
+        self.assertEqual(stats["tables_anchored"], 1)
+        self.assertIn("[[#^F-001|[F-001]]] [[#^E-001|[E-001]]]。 ^p01", compiled)
+        self.assertIn("[[#^F-001\\|[F-001]]] [[#^E-001\\|[E-001]]]", compiled)
+        self.assertIn("\n\n^t01\n\n", compiled)
+        self.assertIn("- **F-001** ", compiled)
+        self.assertIn("· ↩ [[#^p01|0]] [[#^t01|0表]] ^F-001", compiled)
+        self.assertIn("· ↩ [[#^p01|0]] [[#^t01|0表]] [[#^p02|1]] ^E-001", compiled)
+
+        compiled_again, stats2 = finalize_obsidian.compile_report_text(compiled)
+        self.assertTrue(stats2["idempotent_noop"])
+        self.assertEqual(compiled_again, compiled)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp_path = Path(td)
+            report = tmp_path / "重点核验报告.md"
+            report.write_text(compiled, encoding="utf-8")
+            _write_manifest(tmp_path)
+            _write_csv(
+                tmp_path / "evidence_index.csv",
+                ["id", "source_type", "source_file", "locator", "claim", "retrieved_at"],
+                [
+                    {"id": "F-001", "source_type": "local", "source_file": "01_备案证.pdf", "locator": "p.1", "claim": "备案", "retrieved_at": ""},
+                    {"id": "E-001", "source_type": "web", "source_file": "https://nea.gov.cn/p.html", "locator": "第1条", "claim": "政策", "retrieved_at": "2026-12-09"},
+                ],
+            )
+            res = report_lint.lint_report(report, run_dir=tmp_path)
+            self.assertEqual(res["exit_code"], 0, res)
+            self.assertEqual(res["hard_blocks"], [])
+            self.assertEqual(res["stats"]["anchors_cited"], 2)
+            self.assertEqual(res["stats"]["closed_citations"], 5)
+
+    def test_hb1_obsidian_violations_blocked(self) -> None:
+        base_ok = (
+            _valid_header()
+            + "## 0. 十分钟 Takeaway\n\n"
+            + "引用 [[#^F-001|[F-001]]]。 ^p01\n\n"
+            + "| 列 | 引用 |\n|---|---|\n| 行 | [[#^F-001\\|[F-001]]] |\n\n^t01\n\n"
+            + "## 1. 风险提示与待核验项\n\n无异常。\n\n"
+            + "## 证据索引\n\n"
+            + "- **F-001** `local` · `备案.pdf` — 备案内容 · ↩ [[#^p01|0]] [[#^t01|0表]] ^F-001\n"
+        )
+        cases = [
+            ("table_unescaped_pipe", base_ok.replace("[[#^F-001\\|[F-001]]]", "[[#^F-001|[F-001]]]"), "缺少竖线转义"),
+            ("prose_escaped_pipe", base_ok.replace("引用 [[#^F-001|[F-001]]]", "引用 [[#^F-001\\|[F-001]]]"), "误用了表格竖线转义"),
+            ("table_anchor_no_blank", base_ok.replace("\n\n^t01\n\n", "\n^t01\n\n"), "缺少空行"),
+            ("broken_backlink", base_ok.replace("[[#^p01|0]]", "[[#^p99|0]]"), "不存在的正文块锚点"),
+            ("raw_footnote_left", base_ok.replace("引用 [[#^F-001|[F-001]]]。 ^p01", "引用 [^F-001]。"), "未编译的草稿脚注"),
+            ("missing_def_anchor", base_ok.replace(" ^F-001\n", "\n"), "末尾缺少块锚点"),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            for name, content, expected_msg in cases:
+                report = Path(td) / f"{name}.md"
+                report.write_text(content, encoding="utf-8")
+                res = report_lint.lint_report(report)
+                self.assertEqual(res["exit_code"], 2, f"{name} should fail: {res}")
+                self.assertTrue(
+                    any(b["rule_id"] == "HB1" and expected_msg in b["message"] for b in res["hard_blocks"]),
+                    f"{name} missing expected HB1 ({expected_msg}): {res['hard_blocks']}",
+                )
 
 
 if __name__ == "__main__":

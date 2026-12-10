@@ -40,6 +40,7 @@ REQUIRED_MAIN_SCRIPTS = (
     "scripts/grid_access_c1.py",
     "scripts/spot_price_backtest.py",
     "scripts/workbook_audit.py",
+    "scripts/finalize_obsidian.py",
     "scripts/report_lint.py",
 )
 
@@ -68,7 +69,7 @@ class ContractDocsTest(unittest.TestCase):
         docs_total = sum(v for k, v in counts.items() if k == "SKILL.md" or k.startswith("references/"))
         total = sum(counts.values())
         self.assertLessEqual(docs_total, 1000, f"Docs line count {docs_total} exceeds 1000: {counts}")
-        self.assertLessEqual(total, 6800, f"Total production line count {total} exceeds 6800: {counts}")
+        self.assertLessEqual(total, 7700, f"Total production line count {total} exceeds 7700: {counts}")
         self.assertLessEqual(
             counts["scripts/spot_price_backtest.py"],
             1750,

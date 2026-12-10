@@ -64,6 +64,14 @@ _CANONICAL_ENGINE_DIR = {"c1": "grid_access", "spot_backtest": "spot_backtest", 
 
 _DOUBLE_BRACKET_RE = re.compile(r"\[\[([FE]-\d+)\]\](?:\(#[^)]*\))?", re.IGNORECASE)
 _CITE_RE = re.compile(r"(?<!\[)\[([FE]-\d+)\]\(#([fe]-\d+)\)", re.IGNORECASE)
+_RAW_FOOTNOTE_RE = re.compile(r"\[\^([FE]-\d+)\](?!:)", re.IGNORECASE)
+_RAW_DEF_RE = re.compile(r"^\[\^([FE]-\d+)\]:", re.IGNORECASE)
+_OBSIDIAN_CITE_RE = re.compile(r"\[\[#\^([FE]-\d+)(\\)?\|\[([FE]-\d+)\]\]\]", re.IGNORECASE)
+_OBSIDIAN_DEF_RE = re.compile(r"^\s*[-*]\s+\*\*([FE]-\d+)\*\*\s+(.+?)\s+\^\1\s*$", re.IGNORECASE)
+_OBSIDIAN_DEF_PREFIX_RE = re.compile(r"^\s*[-*]\s+\*\*([FE]-\d+)\*\*\s+", re.IGNORECASE)
+_TRAILING_BLOCK_ID_RE = re.compile(r"\s+\^([A-Za-z0-9-]+)\s*$")
+_STANDALONE_BLOCK_ID_RE = re.compile(r"^\^([A-Za-z0-9-]+)\s*$")
+_BACKLINK_BID_RE = re.compile(r"\[\[#\^((?:p|t)\d+)\|[^\]]+\]\]")
 _HTML_ID_RE = re.compile(r"""\bid\s*=\s*["']([fe]-\d+)["']""", re.IGNORECASE)
 _HEADING_DEF_RE = re.compile(r"^#{2,6}\s+(?:\*\*)?([FE]-\d+)\b", re.IGNORECASE)
 _EVIDENCE_H2_RE = re.compile(r"^##\s+.*证据")
@@ -73,7 +81,7 @@ _TABLE_DEF_RE = re.compile(r"^\|\s*(?:\*\*)?([FE]-\d+)(?:\*\*)?\s*\|", re.IGNORE
 _LIST_DEF_RE = re.compile(r"^\s*[-*]\s+(?:\*\*)?([FE]-\d+)(?:\*\*)?\b", re.IGNORECASE)
 
 _HEADER_FIELD_RE = re.compile(
-    r"^[>\s*-]*(?:\*\*)?(运行模式|报告阶段|专业模块|覆盖率)(?:\*\*)?\s*[：:]\s*(.*)$"
+    r"^[>\s*-]*(?:\*\*)?(运行模式|报告阶段|专业模块|覆盖率)(?:\*\*)?\s*[：:]\s*(?:\*\*\s*)?(.*)$"
 )
 _BAD_MODULE_STATUS_WORD_RE = re.compile(
     r"\b(partial|failed|blocked|blocked_by_classification|blocked_by_missing_input)\b",
@@ -444,61 +452,252 @@ def _check_hb1_evidence_anchors(
     cited_ids: Set[str] = set()
     citations_total = 0
     defined_ids: Set[str] = set()
+    obsidian_defined_ids: Set[str] = set()
+    body_block_ids: Dict[str, int] = {}
+    pending_backlinks: List[Tuple[int, str, str]] = []
+    used_obsidian_cites = False
 
-    # Check non-code segments (prose, engine_block, math_block) for citations & definitions
-    non_code_segs = [
-        s for s in segments if s.kind not in ("fenced_code", "inline_code")
-    ]
+    # Reconstruct full and inline-code-masked logical lines so backticks/math on a line
+    # never fragment table-row detection, `- **F-001** ... ^F-001` defs, or trailing ^pNN IDs.
+    line_parts_full: Dict[int, List[str]] = {}
+    line_parts_masked: Dict[int, List[str]] = {}
+    for seg in segments:
+        if seg.kind == "fenced_code":
+            continue
+        for lno, ltxt in _iter_segment_lines(seg):
+            line_parts_full.setdefault(lno, []).append(ltxt)
+            line_parts_masked.setdefault(lno, []).append(
+                " " * len(ltxt) if seg.kind == "inline_code" else ltxt
+            )
+
+    sorted_linenos = sorted(line_parts_full)
+    full_by_no = {lno: "".join(line_parts_full[lno]) for lno in sorted_linenos}
+    masked_by_no = {lno: "".join(line_parts_masked[lno]) for lno in sorted_linenos}
 
     # Track whether we are inside an evidence section for table/list row definitions
     in_evidence_section = False
-    for seg in non_code_segs:
-        for line_no, line in _iter_segment_lines(seg):
-            if _H2_ANY_RE.match(line):
-                in_evidence_section = bool(_EVIDENCE_H2_RE.match(line))
+    for line_no in sorted_linenos:
+        full_line = full_by_no[line_no]
+        line = masked_by_no[line_no]
+        if _H2_ANY_RE.match(full_line):
+            in_evidence_section = bool(_EVIDENCE_H2_RE.match(full_line))
 
-            # 1) Double brackets [[F-001]] or [[F-001]](#f-001)
-            for m in _DOUBLE_BRACKET_RE.finditer(line):
+        if in_evidence_section:
+            rm_def = _RAW_DEF_RE.match(line)
+            if rm_def:
                 issues.append(
                     LintIssue(
                         rule_id="HB1",
                         rule_name="evidence_anchor_integrity",
                         line=line_no,
-                        message=f"发现双括号异常证据链接 `{m.group(0)}`",
-                        detail=f"应改用单括号格式 [{m.group(1).upper()}](#{m.group(1).lower()})",
+                        message=f"发现未编译的草稿脚注定义 [^{rm_def.group(1).upper()}]:",
+                        detail="请先运行 scripts/finalize_obsidian.py 编译为 Obsidian 双向块链",
+                    )
+                )
+        else:
+            for rm in _RAW_FOOTNOTE_RE.finditer(line):
+                issues.append(
+                    LintIssue(
+                        rule_id="HB1",
+                        rule_name="evidence_anchor_integrity",
+                        line=line_no,
+                        message=f"发现未编译的草稿脚注 [^{rm.group(1).upper()}]",
+                        detail="请先运行 scripts/finalize_obsidian.py 编译为 Obsidian 双向块链",
                     )
                 )
 
-            # 2) Normal citations [F-001](#f-001) (exclude those immediately preceded by '[' already caught)
-            for m in _CITE_RE.finditer(line):
+        # 1) Double brackets [[F-001]] or [[F-001]](#f-001)
+        for m in _DOUBLE_BRACKET_RE.finditer(line):
+            issues.append(
+                LintIssue(
+                    rule_id="HB1",
+                    rule_name="evidence_anchor_integrity",
+                    line=line_no,
+                    message=f"发现双括号异常证据链接 `{m.group(0)}`",
+                    detail=f"应使用 Obsidian 双向块链 [[#^{m.group(1).upper()}|[{m.group(1).upper()}]]] 或单括号格式",
+                )
+            )
+
+        # 2a) Legacy citations [F-001](#f-001)
+        for m in _CITE_RE.finditer(line):
+            cid = m.group(1).upper()
+            tid = m.group(2).upper()
+            citations_total += 1
+            cited_ids.add(cid)
+            if cid != tid:
+                issues.append(
+                    LintIssue(
+                        rule_id="HB1",
+                        rule_name="evidence_anchor_integrity",
+                        line=line_no,
+                        message=f"证据引用编号与锚点目标不一致: {m.group(0)}",
+                        detail=f"{cid} != #{tid.lower()}",
+                    )
+                )
+
+        # 2b) Obsidian compiled citations [[#^F-001|[F-001]]] / [[#^F-001\|[F-001]]]
+        is_table_line = full_line.lstrip().startswith("|")
+        if not in_evidence_section:
+            for m in _OBSIDIAN_CITE_RE.finditer(line):
                 cid = m.group(1).upper()
-                tid = m.group(2).upper()
+                has_esc = bool(m.group(2))
+                disp_id = m.group(3).upper()
+                used_obsidian_cites = True
                 citations_total += 1
                 cited_ids.add(cid)
-                if cid != tid:
+                if cid != disp_id:
                     issues.append(
                         LintIssue(
                             rule_id="HB1",
                             rule_name="evidence_anchor_integrity",
                             line=line_no,
-                            message=f"证据引用编号与锚点目标不一致: {m.group(0)}",
-                            detail=f"{cid} != #{tid.lower()}",
+                            message=f"Obsidian 引用目标与显示编号不一致: {m.group(0)}",
+                            detail=f"^{cid} != [{disp_id}]",
+                        )
+                    )
+                if is_table_line and not has_esc:
+                    issues.append(
+                        LintIssue(
+                            rule_id="HB1",
+                            rule_name="evidence_anchor_integrity",
+                            line=line_no,
+                            message=f"表格内 Obsidian 引用 `{m.group(0)}` 缺少竖线转义 `\\|`",
+                            detail=f"表格内请改用 [[#^{cid}\\|[{cid}]]] 以避免破坏 Markdown 列分隔",
+                        )
+                    )
+                elif not is_table_line and has_esc:
+                    issues.append(
+                        LintIssue(
+                            rule_id="HB1",
+                            rule_name="evidence_anchor_integrity",
+                            line=line_no,
+                            message=f"正文 Obsidian 引用 `{m.group(0)}` 误用了表格竖线转义 `\\|`",
+                            detail=f"非表格段落请改用 [[#^{cid}|[{cid}]]]",
                         )
                     )
 
-            # 3) Definitions in report
-            for m in _HTML_ID_RE.finditer(line):
-                defined_ids.add(m.group(1).upper())
-            hm = _HEADING_DEF_RE.match(line)
-            if hm:
-                defined_ids.add(hm.group(1).upper())
-            if in_evidence_section:
+            # Track ^pNN / ^tNN block IDs in body
+            m_stand = _STANDALONE_BLOCK_ID_RE.match(line.strip())
+            if m_stand:
+                bid = m_stand.group(1)
+                if bid in body_block_ids:
+                    issues.append(
+                        LintIssue(
+                            rule_id="HB1",
+                            rule_name="evidence_anchor_integrity",
+                            line=line_no,
+                            message=f"正文存在重复的块锚点 `^{bid}`",
+                            detail=f"首次出现于第 {body_block_ids[bid]} 行",
+                        )
+                    )
+                else:
+                    body_block_ids[bid] = line_no
+                if full_by_no.get(line_no - 1, "").lstrip().startswith("|"):
+                    issues.append(
+                        LintIssue(
+                            rule_id="HB1",
+                            rule_name="evidence_anchor_integrity",
+                            line=line_no,
+                            message=f"表格块锚点 `^{bid}` 与最后一行表格之间缺少空行",
+                            detail="表格块锚点必须空一行单独放置，否则 Obsidian 无法跳转",
+                        )
+                    )
+            elif not is_table_line:
+                m_trail = _TRAILING_BLOCK_ID_RE.search(line)
+                if m_trail:
+                    bid = m_trail.group(1)
+                    if bid in body_block_ids:
+                        issues.append(
+                            LintIssue(
+                                rule_id="HB1",
+                                rule_name="evidence_anchor_integrity",
+                                line=line_no,
+                                message=f"正文存在重复的块锚点 `^{bid}`",
+                                detail=f"首次出现于第 {body_block_ids[bid]} 行",
+                            )
+                        )
+                    else:
+                        body_block_ids[bid] = line_no
+
+        # 3) Definitions in report
+        for m in _HTML_ID_RE.finditer(line):
+            defined_ids.add(m.group(1).upper())
+        hm = _HEADING_DEF_RE.match(line)
+        if hm:
+            defined_ids.add(hm.group(1).upper())
+        if in_evidence_section:
+            om = _OBSIDIAN_DEF_RE.match(line)
+            if om:
+                fid = om.group(1).upper()
+                body_part = om.group(2)
+                if fid in obsidian_defined_ids:
+                    issues.append(
+                        LintIssue(
+                            rule_id="HB1",
+                            rule_name="evidence_anchor_integrity",
+                            line=line_no,
+                            message=f"证据索引存在重复的 Obsidian 块定义 `^{fid}`",
+                            detail=fid,
+                        )
+                    )
+                obsidian_defined_ids.add(fid)
+                defined_ids.add(fid)
+                backlinks = _BACKLINK_BID_RE.findall(body_part)
+                if used_obsidian_cites and not backlinks:
+                    issues.append(
+                        LintIssue(
+                            rule_id="HB1",
+                            rule_name="evidence_anchor_integrity",
+                            line=line_no,
+                            message=f"Obsidian 证据条目 {fid} 缺少正文回跳链 `· ↩ [[#^pNN|...]]`",
+                            detail="请运行 scripts/finalize_obsidian.py 生成双向回跳链",
+                        )
+                    )
+                for target_bid in backlinks:
+                    pending_backlinks.append((line_no, fid, target_bid))
+            else:
+                pm = _OBSIDIAN_DEF_PREFIX_RE.match(line)
+                if pm and used_obsidian_cites:
+                    fid = pm.group(1).upper()
+                    issues.append(
+                        LintIssue(
+                            rule_id="HB1",
+                            rule_name="evidence_anchor_integrity",
+                            line=line_no,
+                            message=f"Obsidian 证据条目 {fid} 末尾缺少块锚点 `^{fid}`",
+                            detail=f"列表条目末尾须以 `^{fid}` 收尾以便正文点击跳转",
+                        )
+                    )
                 tm = _TABLE_DEF_RE.match(line)
                 if tm:
                     defined_ids.add(tm.group(1).upper())
                 lm = _LIST_DEF_RE.match(line)
                 if lm:
                     defined_ids.add(lm.group(1).upper())
+
+    if used_obsidian_cites:
+        for cid in sorted(cited_ids & defined_ids):
+            if cid not in obsidian_defined_ids:
+                issues.append(
+                    LintIssue(
+                        rule_id="HB1",
+                        rule_name="evidence_anchor_integrity",
+                        line=1,
+                        message=f"正文使用 Obsidian 块链引用 {cid}，但证据索引未使用 `- **{cid}** ... ^{cid}` 格式定义",
+                        detail="请运行 scripts/finalize_obsidian.py 将证据索引编译为 Obsidian 双向列表",
+                    )
+                )
+        for ln, fid, target_bid in pending_backlinks:
+            if target_bid not in body_block_ids:
+                issues.append(
+                    LintIssue(
+                        rule_id="HB1",
+                        rule_name="evidence_anchor_integrity",
+                        line=ln,
+                        message=f"证据条目 {fid} 的回跳链 `[[#^{target_bid}|...]]` 指向不存在的正文块锚点",
+                        detail=f"请检查正文 `^{target_bid}` 是否被删除或重新运行 scripts/finalize_obsidian.py",
+                    )
+                )
 
     # Every cited ID must be defined in the report
     missing_in_report = sorted(cited_ids - defined_ids)

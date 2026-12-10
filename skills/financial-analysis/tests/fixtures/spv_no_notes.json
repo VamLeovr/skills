@@ -1,0 +1,133 @@
+{
+  "bundle_version": "financial-evidence.v1",
+  "subject": {
+    "name": "示例电站项目有限公司",
+    "scope": "parent_standalone",
+    "uscc": "91000000000000002B"
+  },
+  "unit_policy": {
+    "default_currency": "CNY",
+    "default_unit": "yuan",
+    "source_decimals": 2
+  },
+  "periods": [
+    {
+      "period_id": "2025FY_spv",
+      "label": "2025FY",
+      "as_of": "2025-12-31",
+      "period_type": "annual",
+      "scope": "parent_standalone",
+      "audit_status": "unaudited",
+      "accounting_standard": "cas_general",
+      "statement_format": "cas_2019",
+      "sign_convention": "cas_signed",
+      "statements": {
+        "balance_sheet": {
+          "ending": {
+            "cash_and_equivalents": "10000000.00",
+            "current_assets_total": "10000000.00",
+            "construction_in_progress": "90000000.00",
+            "non_current_assets_total": "90000000.00",
+            "total_assets": "100000000.00",
+            "other_payables": "80000000.00",
+            "current_liabilities_total": "80000000.00",
+            "non_current_liabilities_total": "0.00",
+            "total_liabilities": "80000000.00",
+            "paid_in_capital": "20000000.00",
+            "retained_earnings": "0.00",
+            "total_equity": "20000000.00"
+          }
+        },
+        "income_statement": {
+          "revenue": "0.00",
+          "operating_cost": "0.00",
+          "admin_expenses": "0.00",
+          "operating_profit": "0.00",
+          "total_profit": "0.00",
+          "net_profit": "0.00"
+        },
+        "cash_flow_statement": {
+          "operating_inflow": "0.00",
+          "operating_outflow": "0.00",
+          "operating_net": "0.00",
+          "investing_inflow": "0.00",
+          "capex_cash_paid": "10000000.00",
+          "investing_outflow": "10000000.00",
+          "investing_net": "-10000000.00",
+          "financing_inflow": "18000000.00",
+          "financing_outflow": "0.00",
+          "financing_net": "18000000.00",
+          "net_increase_in_cash": "8000000.00",
+          "opening_cash_equivalents": "0.00",
+          "ending_cash_equivalents": "8000000.00"
+        }
+      }
+    },
+    {
+      "period_id": "2026H1_spv",
+      "label": "2026H1",
+      "as_of": "2026-06-30",
+      "period_type": "interim",
+      "scope": "parent_standalone",
+      "audit_status": "unaudited",
+      "accounting_standard": "cas_general",
+      "statement_format": "cas_2019",
+      "sign_convention": "cas_signed",
+      "statements": {
+        "balance_sheet": {
+          "opening": {
+            "monetary_funds": "10000000.00",
+            "current_assets_total": "10000000.00",
+            "construction_in_progress": "90000000.00",
+            "non_current_assets_total": "90000000.00",
+            "total_assets": "100000000.00",
+            "other_payables": "80000000.00",
+            "current_liabilities_total": "80000000.00",
+            "non_current_liabilities_total": "0.00",
+            "total_liabilities": "80000000.00",
+            "paid_in_capital": "20000000.00",
+            "retained_earnings": "0.00",
+            "total_equity": "20000000.00"
+          },
+          "ending": {
+            "monetary_funds": "12000000.00",
+            "current_assets_total": "12000000.00",
+            "construction_in_progress": "98000000.00",
+            "non_current_assets_total": "98000000.00",
+            "total_assets": "110000000.00",
+            "other_payables": "90500000.00",
+            "current_liabilities_total": "90500000.00",
+            "non_current_liabilities_total": "0.00",
+            "total_liabilities": "90500000.00",
+            "paid_in_capital": "20000000.00",
+            "retained_earnings": "-500000.00",
+            "total_equity": "19500000.00"
+          }
+        },
+        "income_statement": {
+          "revenue": "0.00",
+          "operating_cost": "0.00",
+          "admin_expenses": "300000.00",
+          "operating_profit": "-300000.00",
+          "total_profit": "-300000.00",
+          "net_profit": "-300000.00"
+        },
+        "cash_flow_statement": {
+          "operating_inflow": "0.00",
+          "operating_outflow": "300000.00",
+          "operating_net": "-300000.00",
+          "investing_inflow": "0.00",
+          "investing_outflow": "8000000.00",
+          "investing_net": "-8000000.00",
+          "financing_inflow": "10300000.00",
+          "financing_outflow": "0.00",
+          "financing_net": "10300000.00",
+          "net_increase_in_cash": "2000000.00",
+          "opening_cash_equivalents": "8000000.00",
+          "ending_cash_equivalents": "10000000.00"
+        }
+      }
+    }
+  ],
+  "sources": ["合成SPV无附注报表"]
+}
