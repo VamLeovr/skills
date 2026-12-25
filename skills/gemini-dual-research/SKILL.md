@@ -1,173 +1,175 @@
 ---
 name: gemini-dual-research
-description: Heavy retrieval and deep-inference orchestrator combining Antigravity, ego-browser v2 Reload-First automation, and Gemini App dual drafts (Neon High + Deep Research with 3-chat cap, post-reload fast-fail, silent 3.5-min active polling, and local 3-worker deep-crawl fallback on human degradation), followed by Hydrogen static claim auditing, Stage 2.5 parallel Neon High adversarial deepening debate, consolidated primary-source supplementation, anti-false-precision modeling, and verified-ledger synthesis with visual timelines and full reference/working-draft appendices. Triggers on "gemini-dual-research", "双初稿研究", "Gemini协同研究", "深度检索与分析", or heavy multi-hop research and inference tasks. Do NOT use for quick 1 - 2 lookup Q&A, pure coding, file-format conversion, or domain-locked template skills when explicitly requested (hv-analysis, dd-research, financial-analysis, lease-project-scan, price-application, credit-analysis).
+description: Host-aware (antigravity / gemini_app / codex_cli) dual-mode (Standard default / Deep explicit) heavy research pipeline: Tab A via /gemini-app Task Mode dispatch (with ego-browser fallback or cloud-native Tab A under gemini_app), 5s Tab B handoff, zero-token URL pre-wash (A-DIRECT / A-RESEARCH / portal-reprint audit), single-pass Helium mechanical audit, Stage 2.5 parallel Gemini 4 Neon (XHigh) debate and A/B grading, elastic Stage 3 A-DIRECT + A-RESEARCH (FinancialResearchReport / PE-VC / PDFs) supplementation with auto-merge, and Stage 4 vertical flowchart TB Mermaid plus finalize_obsidian.py bidirectional block-link compilation. Triggers on "gemini-dual-research", "双初稿研究", "Gemini协同研究", "深度检索与分析", "--deep", "--resume", "--host", or heavy multi-hop research. Yield on quick 1 - 2 step lookups, coding, format conversion, or domain-locked skills (hv-analysis, dd-research, financial-analysis, lease-project-scan, credit-analysis, price-application).
 ---
 
-# Gemini Dual Research
+# Gemini Dual Research (v3.2.1)
 
-Single-topology workflow built exclusively for heavy retrieval, adversarial second-order deepening, and high-rigor synthesis.
+Host-aware, dual-mode (`Standard` / `Deep`) high-rigor research pipeline combining `/gemini-app` Task Mode Tab A dispatch, local zero-token deterministic Python scripts, `Helium (Medium)` mechanical Swarm/subagent workers, parallel `Gemini 4 Neon (XHigh)` adversarial critique with A/B materiality grading, institutional `A-RESEARCH` sourcing, and Obsidian-ready verified synthesis.
 
-## Activation & Non-Trigger Boundaries
+## 0. Host Fingerprint Self-Detection & Dual-Entry Topology
 
-- **Activate when**: the task demands broad primary retrieval, multi-angle falsification, second-order deepening, and traceable synthesis where Gemini App (`Neon High` + `Deep Research`) plus Antigravity local critique and supplementation outperform single-pass search.
-- **Yield immediately when**:
-  - The request is a 1 - 2 step factual lookup or quick Q&A (answer directly without spawning tabs or swarm).
-  - The primary goal is coding, refactoring, or document conversion (`docx`, `xlsx`, `pptx`, `pdf`).
-  - The user invokes or clearly targets a domain-locked template skill: `hv-analysis`, `dd-research`, `financial-analysis`, `lease-project-scan`, `credit-analysis`, or `price-application`.
+Detect `orchestrator_host` silently at Step 0 with zero extra tool calls (override anytime via `--host antigravity|gemini_app|codex_cli`):
 
-## Three-Tier Topology & Token Isolation Iron Law
+| Tool Fingerprint | `orchestrator_host` | Dual-Entry Positioning & Stage 1 - 4 Runtime |
+| :--- | :--- | :--- |
+| Native `swarm` + `invoke_subagent` available | `antigravity` | **`Deep` / quality-optimal entry**: Tab A dispatched via `/gemini-app` (`dispatch` / `gemini-app-run`, `ego-browser` fallback), full isolated multi-model Swarm (`gemini-helium-medium` workers + `gemini-4-neon-xhigh` critics), local `gildata_standard_tool` brokerage reports, primary PDF & financial-filing penetration. |
+| No `swarm`; local shell/file access via external MCP (e.g., `@mac`) + cloud-native Google Search | `gemini_app` | **`Standard` / cost-optimal entry**: zero local tokens for Tab A; runs Tab A natively in cloud Task Mode (zero nested `gemini-app` or `ego-browser`), invokes local `./scripts/*.py` via `@mac` for Stages 2 - 4 gates. |
+| No `swarm` and no cloud-native search; direct local shell available | `codex_cli` | **Linear local fallback**: executes identical disk state machine, `/gemini-app` Tab A dispatch (`ego-browser` fallback) + local scripts, and sequential stage gates without Swarm. |
 
-Separate high-leverage cognitive arbitration, adversarial critique, and mechanical execution cleanly across pinned models:
+**Hard Rules under `orchestrator_host: "gemini_app"`**:
+1. Prefix every `@mac` shell command with `PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"`.
+2. **Never invoke `/gemini-app` or `ego-browser` for Stage 1 Tab A**: execute Tab A natively in cloud Gemini Task Mode and write clean prose directly to `<task_dir>/_drafts/draft_neon.md` (zero thinking stream) plus `<task_dir>/_drafts/draft_neon_urls.json` (each item containing `rawHref`, `unwrappedHref`, `anchorText`, `contextSnippet`), recording `tab_a_channel: "cloud_native"`.
+3. Call `harvest_gemini_url.py --mode tab-b` (5s read-only) via `@mac` solely when `--deep` is explicitly enabled and the user supplies a Tab B `/app/<chatId>` URL.
+4. Run local `prep_audit.py`, `merge_ledger.py`, `finalize_obsidian.py`, and `validate_report.py` via `@mac` across Stages 2 - 4. Stage 3 supplementation MUST penetrate `.gov`, official, exchange, or institutional research PDFs; **forbid citing commercial portal reprints (Sina, Sohu, 163, Tencent, Ifeng, Eastmoney news) as `Grade A` verdict evidence**.
 
-| Role | Executor / Model | Owned Scope | Strict Context & Execution Boundary |
-| :--- | :--- | :--- | :--- |
-| **Orchestrator (Main Brain)** | `gemini-4-neon-xhigh` | Owns ONLY 3 cognitive gates: Stage 0 prompt compilation, Stage 2.5 debate arbitration & Stage 3 budget allocation, Stage 4 final modeling & synthesis | Never runs raw `ego-browser` snapshots; never performs mechanical copy-checking or reads 20+ raw supplement files directly |
-| **`worker-browser`** | `swarm` (`gemini-4-hydrogen-medium`, `workspace="inherit"`) | Stage 1 & 2b short-pulse `ego-browser` v2 actions and shell-redirection host harvest | Writes Markdown & URL JSON to host disk (`wc -c` checked); replies `<= 25` lines |
-| **`worker-audit`** | `swarm` (`gemini-4-hydrogen-medium`, `workspace="inherit"`) | Stage 2a static claim extraction (`audit/claim_ledger.md`, zero open-web search) & Stage 2b mechanical Diff + URL grading (`audit/mechanical_diff.md`) | Absorbs full raw draft reads; sends compact dual-draft digest (`<= 30` lines) + file paths to Orchestrator & Stage 2.5 critics |
-| **`critic-adversary` & `critic-method`** | 2 parallel `swarm` workers (`gemini-4-neon-high`, `workspace="inherit"`) | Stage 2.5 single-round adversarial challenge (counter-thesis, safe-zone attack, base-rate/regime/signal audit) | Read compact dual-draft digest + `mechanical_diff.md`; output executable Stage 3 work-orders to `audit/debate_briefs/` |
-| **`worker-fetch`** | `swarm` (`gemini-4-hydrogen-medium`, `workspace="inherit"`; shard `1` - `3` via `tasks` when `>= 6` targets) | Stage 3 consolidated retrieval strictly against Orchestrator's prioritized Target List | Writes full source notes to `audit/supplements/`; returns 1-line structured cards (`ClaimID \| Verdict \| Quote \| Title \| Issuer \| Date \| Direct URL`) |
+## 1. Activation, Modes & Non-Trigger Boundaries
+
+- **Activate when**: the task requires broad primary-source and institutional-research verification, adversarial second-order deepening, anti-false-precision modeling, and traceable citation synthesis.
+- **Dual Mode Selection**:
+  - **`Standard Mode` (default)**: Compiles `intent_brief.md` + `prompt_neon.md`, runs Tab A (`gemini_app_dispatch` via `/gemini-app` default under `antigravity`/`codex_cli`, `ego-browser` `task_mode` fallback if unmounted/unavailable, or `cloud_native` under `gemini_app`), and advances straight through Stages 2 - 4.
+  - **`Deep Mode` (explicit)**: Triggered by `deep mode`, `--deep`, `走深度研究`, or `双初稿`. Compiles `intent_brief.md`, `prompt_neon.md`, and `prompt_dr.md`, copies `prompt_dr.md` via `pbcopy` and prints it verbatim in chat, completes Tab A, pauses cleanly at `WAITING_FOR_TAB_B` (zero idle workers), then harvests the user-returned Deep Research URL / `.docx` / `.md` / clipboard in 5 seconds before Stages 2 - 4.
+  - **Control Flags**: `--raw` copies user text verbatim (`prompt_mode: "raw"`); `--resume <task_dir> <tab_b_input>` resumes a paused `Deep Mode` task across sessions; `--host <name>` overrides host detection.
+- **Yield immediately when**: the request is a 1 - 2 step lookup, coding/refactoring, file format conversion (`docx`/`xlsx`/`pptx`/`pdf`), or invokes a domain-locked skill (`hv-analysis`, `dd-research`, `financial-analysis`, `lease-project-scan`, `credit-analysis`, `price-application`).
+
+## 2. Runtime Roles, Model Pinning & Token Isolation
+
+Enforce **1 Task = 1 Fresh Session**. All heavy extraction, URL grading, ledger merging, Obsidian block-link compilation, and exit-gate checks run via five local Python 3 stdlib scripts (`./scripts/`).
+
+| Runtime Role | Model Pin & Lifecycle (`antigravity` Swarm / Subagent) | Strict Responsibility & Context Boundary |
+| :--- | :--- | :--- |
+| **Main Brain** | Active primary model (`Neon XHigh` / `Neon High`) | Enforces disk-artifact handoffs across stages: owns Step 0 host detection, Stage 0 compilation, Stage 1 `/gemini-app` dispatch, local `./scripts/*.py` runs, Stage 2.5 sole final A/B arbitration, and Stage 4 sandwich drafting (under `antigravity`, delegates raw draft reading to `worker-audit`; under `gemini_app`/`codex_cli`, reads drafts in bounded slices linearly). |
+| **`worker-browser`** | `swarm` (`gemini-helium-medium`, `workspace="inherit"`; `invoke_subagent`: `Gemini Helium (Medium)`), 2 - 5 turns, kill immediately | Fallback only under `antigravity`: (1) Stage 1 `ego-browser` Tab A fallback solely when `/gemini-app` is unavailable or directory is unmounted; (2) live DOM fallback solely on Tab B `exit 30`. Each `ego-browser` call `<= 25`s. |
+| **`worker-audit`** | `swarm` (`gemini-helium-medium`, `workspace="inherit"`; `invoke_subagent`: `Gemini Helium (Medium)`), **single-pass kill** | Pure mechanical extraction & surface Diff: reads raw draft(s) + `audit/url_summary.md`, writes `audit/claim_ledger.md`, `audit/mechanical_diff.md`, and `<= 30`-line digest. **Strictly forbidden from A/B grading; never re-woken after Stage 3.** |
+| **`critic-adversary`** | `swarm` (`gemini-4-neon-xhigh`, `workspace="inherit"`), parallel 1 round (3 - 5 turns, kill) | Reads `<= 30`-line digest, `prompts/intent_brief.md`, and `audit/mechanical_diff.md`; executes bidirectional pressure-test (counter-mechanism + attacking "safe/settled" pillars); writes work-orders to `audit/debate_briefs/adversary.md`. |
+| **`critic-method`** | `swarm` (`gemini-4-neon-xhigh`, `workspace="inherit"`), parallel 1 round (3 - 5 turns, kill) | Audits base rates, regime shifts, false precision, and missing institutional research (`1 - 2` `A-RESEARCH` orders); emits full A/B grade table for every item in `mechanical_diff.md` to `audit/debate_briefs/method.md`. |
+| **`worker-fetch`** | `swarm` (`gemini-helium-medium`, `workspace="inherit"`; `invoke_subagent`: `Gemini Helium (Medium)`; 1 - 3 shards via `tasks` when `>= 4` targets), kill when done | Runs **once in Stage 3** (`<= 3` targets and `<= 10` turns per shard, parallel tool calls/turn); penetrates `A-DIRECT` + `A-RESEARCH` (`FinancialResearchReport`, `filetype:pdf` think-tank/PE-VC); writes 7-column cards to `audit/supplements/<target_id>.md`. |
 
 **Governance Rules**:
-1. **Model Verification**: Immediately after spawning any `swarm` worker, call `swarm(action="status")` to verify exact model pinning (`gemini-4-hydrogen-medium` for mechanical workers; `gemini-4-neon-high` for Stage 2.5 critics).
-2. **Host-Disk Byte Gate**: Whenever `worker-browser` reports Stage 1 or Stage 2b complete, Orchestrator MUST run synchronous `test -s <file> && wc -c <file>` via `run_command` confirming `> 500` bytes exist on host disk before advancing stages.
-3. **Lifecycle Hygiene**: Terminate workers with `swarm(action="kill", ...)` only after confirming their disk outputs exist.
-4. **Non-Swarm Fallback**: Outside Antigravity swarm (such as Codex CLI), preserve the identical disk state machine, short-pulse redirection harvest, host byte gate, and single-round adversarial critique sequentially.
+1. **Model Verification**: Run `swarm(action="status")` right after spawning workers to confirm exact pins (`gemini-helium-medium` for mechanical workers; `gemini-4-neon-xhigh` for Stage 2.5 critics; when invoking subagents directly, pass `Model="Gemini Helium (Medium)"` for mechanical roles).
+2. **Immediate Teardown**: Verify disk artifacts, then call `swarm(action="kill", ...)` immediately so zero idle workers linger across stages or pauses.
 
-## Disk Workspace Structure
+## 3. Disk Workspace & Local Script Suite
 
-Place under `<workspace>/research/<task_slug>_<YYYYMMDD>/` inside an active workspace, `/Users/vamlevord/.gemini/antigravity/scratch/<task_slug>_<YYYYMMDD>/` otherwise, or user-specified path:
+Create `<task_dir>` at `<workspace>/research/<task_slug>_<YYYYMMDD>/` (or `<appDataDir>/scratch/<task_slug>_<YYYYMMDD>/` when no workspace is active, or a user-specified path) for heavy intermediate artifacts (`prompts/`, `_drafts/`, `audit/`, `output/audit_diff_log.md`).
+- **Obsidian Light Delivery Layer (for `[[wikilink]]` annotation)**: after `finalize_obsidian.py` + `validate_report.py` pass (`exit 0`), copy/mirror the final `<简洁研究标题>.md` (+ lightweight `assets/*.png` if any, using standard relative Markdown image links) into `$HOME/KnowledgeBase/00_Inbox/Reports/Research/<主题简称>-<YYYYMMDD>/` while keeping heavy audit drafts and logs in `<task_dir>`.
 
 ```text
 <task_dir>/
-├── research_state.md                 # Stage, task.id, tab targetIds, UI & fallback model logs, poll_log, degraded_mode
+├── research_state.md                 # v3.2.1 state machine metadata (host + channel)
 ├── prompts/
-│   ├── intent_brief.md               # 5-slot intent + universal zero-prior epistemic probes
-│   ├── prompt_neon.md                # Analytical deduction & falsification prompt for Tab A (Neon High)
-│   └── prompt_dr.md                  # Research Brief prompt for Tab B (Deep Research, direct-URL strict)
+│   ├── intent_brief.md               # 5-slot intent + 4 universal zero-prior epistemic probes
+│   ├── prompt_neon.md                # Tab A deduction prompt (zero micro-term degradation)
+│   ├── brief_tab_a.md                # /gemini-app Task Mode dispatch brief wrapping prompt_neon.md
+│   └── prompt_dr.md                  # Deep Mode only: Research Brief (auto-pbcopy + chat)
 ├── _drafts/
-│   ├── draft_neon.md                 # Tab A Markdown harvested via shell redirection + host byte gate
-│   ├── draft_neon_urls.json          # Unwrapped + graded Tab A URLs
-│   ├── draft_dr.md                   # Tab B Markdown harvested via shell redirection + host byte gate
-│   └── draft_dr_urls.json            # Unwrapped + graded Tab B URLs
+│   ├── draft_neon.md                 # Tab A Markdown (DONE & thinking stripped / cloud native)
+│   ├── draft_neon_urls.json          # Unified Tab A URL records (4 keys)
+│   ├── draft_dr.md                   # Deep Mode only: Tab B Markdown harvested in 5s
+│   └── draft_dr_urls.json            # Deep Mode only: unified Tab B URL records
 ├── audit/
-│   ├── claim_ledger.md               # Atomic Claim Ledger (Stage 2a init -> Stage 2b match -> Stage 3 verdicts)
-│   ├── mechanical_diff.md            # Stage 2b Draft A vs B surface discrepancies & compact digest
-│   ├── debate_briefs/                # Stage 2.5 adversary.md & method.md executable deepening work-orders
-│   ├── diff_and_targets.md           # Orchestrator-arbitrated Stage 3 Target List (约 70% deepening / 约 30% P0 fixes)
-│   └── supplements/                  # Per-target primary evidence + optional verify_calc.py & verify_calc_out.txt
+│   ├── url_summary.md                # Compact 2 - 6 KB 6-tier + portal-reprint summary
+│   ├── urls_normalized.json          # Full deduped normalized URL registry
+│   ├── claim_ledger.md               # Atomic claims -> auto-merged + GRADE_B_LOG_ONLY synced
+│   ├── mechanical_diff.md            # Pure mechanical diff & <= 30-line executive digest
+│   ├── debate_briefs/                # Stage 2.5 adversary.md & method.md (Neon XHigh)
+│   ├── diff_and_targets.md           # Main Brain final A/B verdict & Stage 3 Target List
+│   ├── verified_sources.json         # Sequential R01..Rnn verified sources (A-DIRECT/A-RESEARCH/B)
+│   └── supplements/                  # Stage 3 evidence cards + optional verify_calc.py / _out.txt
 └── output/
-    ├── final_report.md               # Report + visual timeline + anti-false-precision + References + Working Drafts index
-    └── audit_diff_log.md             # Metadata, fallback logs, Stage 2.5 deepening gains, corrections, math checks
+    ├── audit_diff_log.md             # Written first in Stage 4: full audit trail & B-grade items
+    └── <简洁研究标题>.md               # Validated Obsidian-ready report (never generic final_report.md)
 ```
 
-## Execution State Machine
+**Local Zero-Token Python 3 Stdlib Scripts** (resolve relative to this skill directory; shared [url_policy.py](./scripts/url_policy.py) centralizes URL normalization, purity, portal-reprint & 6-tier grading):
+- [harvest_gemini_url.py](./scripts/harvest_gemini_url.py): Unified `tab-a-task` (ingests `/gemini-app` local `result.md` with trailing `DONE` & thinking-preamble stripping + URL extraction, or runs `ego-browser` fallback `420`s tiered poll) / `tab-a` / `tab-b` 5s harvester (strips Gemini collapsed sources drawers from `draft_dr.md` and tags `citationScope`: `body_cited` / `used_drawer` / `browsed_unused`; `exit 0` / `10` / `20` / `30`).
+- [prep_audit.py](./scripts/prep_audit.py): Unwraps redirects, blocks site-search/listing pages from `A-DIRECT`/`A-RESEARCH`, isolates `browsed_unused` drawer noise, ranks by domain-agnostic `(scope, cross-draft, host-depth, recency)` with per-domain cap `<= 3`, and emits compact `url_summary.md` (`30`/`25`/`15` quotas + portal-reprint audit).
+- [merge_ledger.py](./scripts/merge_ledger.py): Idempotently merges Stage 3 cards (blocking `UNVERIFIED`/`DROPPED`/listing URLs from `verified_sources.json`), honors `DRAFT_REUSE_UNFETCHED`/`FETCH_BLOCKED` for honest `fetched_ratio`, registers closed-terminal `access: "terminal"` (`[机构研报·终端]`), flags `is_portal_reprint`, and syncs `GRADE_B_LOG_ONLY` rows.
+- [finalize_obsidian.py](./scripts/finalize_obsidian.py): Deterministic, idempotent, atomic compiler converting draft `[^Rxx]` footnotes into Obsidian Live Preview / Reading View bidirectional block links (`[[#^Rxx|[Rxx]]]` / table `\|` escape, `^pNN` / blank-line `^tNN` anchors, and exact `↩` backlink chains; `exit 0` / `10` / `20`).
+- [validate_report.py](./scripts/validate_report.py): Automated 8-rule Stage 4 exit-gate validator (`exit 0` PASS, `exit 1` FAIL) enforcing URL purity (incl. shorteners, pseudo-homepages, duplicate ref URLs), `--verified-sources` provenance + `access: "terminal"` exemption, on-demand vertical `flowchart TB` Mermaid readability, compiled bidirectional block-link closure, and source-tier telemetry.
 
-Execute all 6 stages in strict order. Read the linked reference manual before running each stage.
+## 4. Execution State Machine
 
-### Stage 0 — Zero-Prior Prompt Compilation ([prompt-compiler.md](./references/prompt-compiler.md))
-- **Inputs**: Raw user request, current system date (`YYYY-MM-DD`), optional `--raw` flag or user-attached files.
-- **Actions**:
-  1. **Default Direct Run (`默认直跑`)**: Compile immediately without pausing for approval. Ask 1 minimal clarification question ONLY if the core subject is absent or admits mutually exclusive interpretations.
-  2. **`--raw` Zero-Shot Mode (`零样本对照`)**: Copy user text verbatim to `prompts/prompt_neon.md` and `prompts/prompt_dr.md`, marking `prompt_mode: "raw"` in `research_state.md`.
-  3. **Compiled Mode (Zero User Prior + Zero Fact Injection)**: Assume the user knows nothing about the subject's background mechanics. Without inventing unverified facts, dynamically instantiate the **4 domain-agnostic universal epistemic probes** in `prompts/intent_brief.md`:
-     - Actors & Structural Constraints;
-     - External Anchors & Revealed-Preference Signals;
-     - Recent 12-Month Regime/Rule Shifts & Second-Order Cliffs;
-     - Counter-Narratives & Falsification.
-  4. Compile two differentiated target prompts:
-     - `prompts/prompt_neon.md` (200 - 400 Chinese chars): `截至 YYYY-MM-DD`, structured deduction, falsification criteria, `[待核验]` flagging;
-     - `prompts/prompt_dr.md` (350 - 600 Chinese chars): Research Brief with `截至 YYYY-MM-DD`, 3 - 6 MECE axes, primary-source whitelist, conflict retention, and mandatory direct clickable URLs.
-- **Outputs & Exit Gate**: `prompts/{intent_brief.md, prompt_neon.md, prompt_dr.md}` pass the 4-point Anti-Drift Check; `research_state.md` initialized.
+Read each linked reference manual before executing its stage.
 
-### Stage 1 — Resilient Dual-Tab Fire-and-Collect ([browser-playbook.md](./references/browser-playbook.md))
-- **Inputs**: `prompts/prompt_dr.md`, `prompts/prompt_neon.md`.
-- **Actions**:
-  1. Spawn `worker-browser` (`gemini-4-hydrogen-medium`); verify model via `swarm(action="status")`.
-  2. Enforce **Short-Pulse Scripts (`<= 25`s synchronous per command)** with modern `taskSpace` v2 APIs and explicit `.cdk-overlay-backdrop` cleanup before clicks.
-  3. Open **Tab B (`Deep Research`) FIRST** on fresh `/app` using the **3-attempt explicit ladder (3-chat hard cap, zero `Auto`)**: Attempt 1 (`4 Neon + High`) -> Attempt 2 (`4 Neon + Medium`) -> Attempt 3 (`4 Hydrogen + High`), deleting each dead chat (`More options` -> `Delete`) before switching attempts.
-  4. On every attempt, lock `tab_b_chat_url` (`/app/<chatId>`) at `+5`s and check Research Plan hydration on a **`3 / 5.5 / 8` min Reload-First schedule (`T = 180`s / `330`s / `480`s)**: run `page.reload()` before inspecting; click **`Start research` / `开始研究`** directly when ready (skip `Edit plan`). If any 4-pattern error persists **after reload**, fast-fail immediately to the next attempt without waiting out `8` min.
-  5. Overlap **Tab A (`4 Neon + High`)** **`8 - 10`s after Tab B submission** inside Tab B's plan-generation window: lock `tab_a_chat_url`, apply Reload-First on `>= 45`s stalls, and harvest `_drafts/draft_neon.md` + `_drafts/draft_neon_urls.json` (`wc -c > 500` gate) before any Tab B escalation.
-- **Polling & Human-Only Active Degradation (`主动降级`)**:
-  - **Silent Active Polling (`不截图、不告警，just wait`)**: Once `Start research` starts, poll every **`3.5` minutes (`210`s)** via Orchestrator native `schedule` (NEVER shell `sleep`), using silent `page.reload()` if DOM stalls, with **zero hard timeout cap, zero screenshots, and zero stall alerts**.
-  - Auth/CAPTCHA -> `handOffTaskSpace(task.id)` for manual login. Only when Attempt 3 fails after reload does `worker-browser` ensure Draft A is on disk, call `captureScreenshot`, and escalate (flagging repeated `having a hard time fulfilling` as possible refusal/block).
-  - Execute **`主动降级` ONLY on explicit human instruction**: record `degraded_mode: true (human-initiated)` and dispatch 3 parallel local `worker-fetch` (`gemini-4-hydrogen-medium`) workers across `prompts/prompt_dr.md`'s MECE axes (`tavily_search`/`tavily_extract`/`search_web`) to write `_drafts/draft_dr_local.md` & `_drafts/draft_dr_urls.json`.
-- **Outputs & Exit Gate**: Host `wc -c` > 500 confirmed on `_drafts/draft_neon.md`; Tab B running (or `degraded_mode: true` with local 3-worker fallback running).
+### Stage 0 — Zero-Prior Compilation & Micro-Term Protection ([prompt-compiler.md](./references/prompt-compiler.md))
+1. **Direct Run**: Compile immediately without approval pause (ask at most 1 question only when core subject is absent or mutually exclusive); support `--raw` verbatim passthrough.
+2. **Zero Fact Injection + 4 Universal Probes + Micro-Term Zero-Degradation**: Anchor `截至 YYYY-MM-DD`, instantiate topic-relevant probes, preserve domain technical nouns verbatim, front-anchor public-disclosure research framing, and tune only non-technical recon verbs.
+3. **Mode Branch**: `Standard Mode` writes `intent_brief.md` + `prompt_neon.md`; `Deep Mode` also writes `prompt_dr.md`, runs `pbcopy`, and prints it verbatim in chat. Initialize `research_state.md` (`stage: "STAGE_0"`).
 
-### Stage 2a — Hidden-Window Static Claim Audit ([audit-protocol.md](./references/audit-protocol.md))
-- **Inputs**: `_drafts/draft_neon.md`, `_drafts/draft_neon_urls.json`.
-- **Actions**:
-  1. Spawn `worker-audit` (`gemini-4-hydrogen-medium`) while Tab B crawls to decompose `_drafts/draft_neon.md` into `audit/claim_ledger.md` (`NUM`, `DATE`, `RULE`, `ENTITY`, `LOGIC`) and grade URLs (`A-DIRECT` to `F-NONE`).
-  2. **Rule (`静态稽核，零开放网搜`)**: Perform zero open-web searches in Stage 2a. Narrow exception: inspect closed user-attached files or paid closed terminals (`gildata_standard_tool`) unreachable by Google.
-- **Outputs & Exit Gate**: Initialized `audit/claim_ledger.md` with Draft A atomic claims.
+### Stage 1 — Tab A `/gemini-app` Task Mode Dispatch & Deep Mode Handoff ([browser-playbook.md](./references/browser-playbook.md))
+1. **Host Split**:
+   - **`gemini_app` host**: Execute Tab A natively in cloud Task Mode, write `_drafts/draft_neon.md` & `_drafts/draft_neon_urls.json`, record `tab_a_channel: "cloud_native"`, skip `/gemini-app` dispatch and `ego-browser`.
+   - **`antigravity` / `codex_cli` host (Default: `/gemini-app` Task Mode)**: Check mount via `gemini-app-run resolve-mount --dir "<task_dir>"`; write `prompts/brief_tab_a.md` wrapping `prompt_neon.md` verbatim (requiring clean prose, full `[title](url)` direct URLs, and trailing `DONE` into `result.md`); dispatch via `gemini-app` MCP `dispatch(dir="<task_dir>", brief_text=..., timeout=15)` (or CLI `gemini-app-run --dir "<task_dir>" --brief "<task_dir>/prompts/brief_tab_a.md" --timeout 15`); allow at most 1 `followup(conv_id, ...)` on `exit 16`/`17`/`124`; record `tab_a_channel: "gemini_app_dispatch"` and normalize `result.md` via `harvest_gemini_url.py --mode tab-a-task --input "<result_md_path>" --out-dir "<task_dir>"`. Only when `/gemini-app` is unavailable or target directory is unmounted, fall back to `ego-browser` (`worker-browser` on `gemini-helium-medium` + `harvest_gemini_url.py --mode tab-a-task --wait 420 --space-id <spaceId>`, plus at most 1 `Chat + Search Google` backup on `exit 30`).
+2. **Mode Branch**: `Standard Mode` advances straight to Stage 2. `Deep Mode` sets `stage: "WAITING_FOR_TAB_B"`, confirms zero idle workers, pauses cleanly, then runs 5s `harvest_gemini_url.py --mode tab-b` upon user reply (`exit 0` advance; `exit 20` user sign-in; `exit 30` inspect `reason`/`preview_head_300` incl. `STALE_CLIPBOARD_PROMPT`, or 1 short-lived `worker-browser` on `gemini-helium-medium` under `antigravity`).
 
-### Stage 2b — Tab B Harvest & Mechanical Diff ([browser-playbook.md](./references/browser-playbook.md), [audit-protocol.md](./references/audit-protocol.md))
-- **Inputs**: Completed Tab B Deep Research session (or `_drafts/draft_dr_local.md` under human-initiated `主动降级`).
-- **Actions**:
-  1. `worker-browser` harvests Tab B via shell redirection -> Orchestrator confirms host `wc -c > 500` bytes on `_drafts/draft_dr.md` (or `_drafts/draft_dr_local.md`) & URL JSON.
-  2. `worker-audit` updates `audit/claim_ledger.md`, writes `audit/mechanical_diff.md`, and returns a compact dual-draft digest (`<= 30` lines) + file paths.
-- **Outputs & Exit Gate**: Verified host files `_drafts/draft_dr*`, completed `audit/mechanical_diff.md`.
+### Stage 2 — Zero-Token Pre-Wash & Single-Pass Mechanical Audit ([audit-protocol.md](./references/audit-protocol.md))
+1. Run `prep_audit.py --task-dir <task_dir>` to emit per-tier `audit/url_summary.md` (`A-DIRECT` / `A-RESEARCH` / `B-SECONDARY` / portal-reprint audit) and `audit/urls_normalized.json`.
+2. Under `antigravity`, spawn single-pass `worker-audit` (`gemini-helium-medium`) to write `audit/claim_ledger.md`, `audit/mechanical_diff.md` (including `UNSUPPORTED_LEAP` & `HIGH_CONVICTION_PILLAR` for `Standard Mode`), and `<= 30`-line digest with zero A/B grading, then **kill immediately**. Under `gemini_app`/`codex_cli`, follow the `Non-Swarm` bounded-slice linear branch in `audit-protocol.md`.
 
-### Stage 2.5 — Adversarial Deepening Debate ([audit-protocol.md](./references/audit-protocol.md))
-- **Inputs**: Compact dual-draft digest, `prompts/intent_brief.md`, `audit/mechanical_diff.md`.
-- **Actions**:
-  1. Orchestrator spawns `critic-adversary` and `critic-method` (`gemini-4-neon-high`, parallel single round) over the compact digest and `audit/mechanical_diff.md`.
-  2. Both critics output concrete executable work-orders (`OrderID | Weakness | Falsification Hypothesis | Decision Impact | Exact Query or Tool`) to `audit/debate_briefs/{adversary.md, method.md}`.
-  3. Orchestrator (`gemini-4-neon-xhigh`) arbitrates `audit/diff_and_targets.md`, allocating 约 70% of Stage 3 retrieval budget to Stage 2.5 high-leverage second-order deepening and 约 30% to P0 conflicts & primary URL repair, tagging low-impact typos `LOW_IMPACT_SKIP`.
-- **Outputs & Exit Gate**: Signed-off `audit/diff_and_targets.md` Target List.
+### Stage 2.5 — Adversarial Debate & A/B Arbitration ([audit-protocol.md](./references/audit-protocol.md))
+1. Under `antigravity`, spawn parallel `critic-adversary` and `critic-method` (`gemini-4-neon-xhigh`, 1 round, 3 - 5 turns) over `<= 30`-line digest, `prompts/intent_brief.md`, and `audit/mechanical_diff.md`; kill both critics; Main Brain signs off `audit/diff_and_targets.md`.
+2. Under `gemini_app` / `codex_cli`, execute the `Non-Swarm` single-file branch writing `audit/self_critique_and_targets.md` (counter-arguments + methodology/`A-RESEARCH` gaps + full A/B table + final target list).
 
-### Stage 3 — Consolidated Local Verification & Unified Supplementation ([audit-protocol.md](./references/audit-protocol.md))
-- **Inputs**: `audit/diff_and_targets.md` (single consolidated `统一补源` batch).
-- **Actions**:
-  1. Dispatch `worker-fetch` (`gemini-4-hydrogen-medium`; shard `1` - `3` via `tasks` when `>= 6` targets) strictly against the prioritized Target List in `audit/diff_and_targets.md`.
-  2. Enforce per-target retrieval cascade: closed structured MCP (`gildata_standard_tool` where applicable) -> targeted primary-domain web search (`tavily_search` / `tavily_extract` / `search_web`) -> `ego-browser` for JS-rendered portals.
-  3. Unwrap or replace all redirect shells (`vertexaisearch.cloud.google.com`, `google.com/url`) and reject bare domain links.
-  4. When quantitative or probabilistic modeling applies, execute Python `audit/supplements/verify_calc.py` saving stdout to `audit/supplements/verify_calc_out.txt`.
-  5. Adjudicate final claim statuses in `audit/claim_ledger.md` (`VERIFIED`, `CORRECTED`, `SUPPLEMENTED`, `DROPPED`, `UNVERIFIED`).
-- **Outputs & Exit Gate**: Verified `audit/claim_ledger.md`, evidence notes in `audit/supplements/`, and clean exit `0` of `verify_calc.py` (when created).
+### Stage 3 — Elastic `A-DIRECT` + `A-RESEARCH` Supplementation & Auto-Merge ([audit-protocol.md](./references/audit-protocol.md))
+1. Budget: `6 - 8` high-leverage A-grade targets + up to `+2` emergency overflow (hard cap `10`) + 1 packed `URL_BATCH`. Keep Stage 2.5 counter-evidence, blank-jurisdiction primary sources, and `gildata_standard_tool/FinancialResearchReport` (`TERMINAL:` metadata, zero `mcp://`) + `filetype:pdf` think-tank/PE-VC reports top priority; use Tab B's `body_cited`/`used_drawer` pool strictly as an in-target first hop with 4 circuit breakers (`<= 15s`, `> 15 MB` skip/`<= 10`p slice, scanned-PDF guard, `> 18m` version check) and honest `DRAFT_REUSE_UNFETCHED` flagging; forbid commercial portal reprints as sole Grade A basis.
+2. Under `antigravity`, dispatch `worker-fetch` shards (`gemini-helium-medium`, `<= 3` targets, `<= 10` turns/shard) and kill on completion; under `gemini_app`/`codex_cli`, run cloud/local retrieval linearly to write 7-column cards. Run `merge_ledger.py --task-dir <task_dir>` (confirming `remaining_pending == 0` and noting `fetched_ratio`) plus optional `verify_calc.py`.
 
-### Stage 4 — Verified Synthesis, Anti-False-Precision & Teardown ([audit-protocol.md](./references/audit-protocol.md))
-- **Inputs**: Finalized `audit/claim_ledger.md`, `audit/debate_briefs/*`, `audit/supplements/*`, `research_state.md`.
-- **Actions**:
-  1. Orchestrator (`gemini-4-neon-xhigh`) writes `output/final_report.md` and `output/audit_diff_log.md` synthesizing verified ledger records + Stage 2.5 deepening insights.
-  2. Enforce **反伪精确门禁 (Anti-False-Precision Gate)**: tag all parameters `[实证统计]` / `[市场隐含]` / `[主观推断]`; lock subjective headline probabilities to **5% step coarse ranges** + external anchors; include `《模型输入来源与敏感性边界表》` or qualitative evidence hierarchy table.
-  3. Enforce **Dual-Layer Timeline Visualization**: `Mermaid` swimlane `flowchart LR` + 4-column milestone table whenever `>= 4` dated events or multi-actor causal chains appear.
-  4. Append mandatory trailing chapters in `output/final_report.md`: `## 参考文献与权威信源全索引` AND `## 研究底稿与稽核追踪索引`.
-  5. Enforce strict citation & prose rules: Title + Issuer + Date + direct clickable URL; scoped negative findings; derived stats citing path/window/formula; direct affirmative prose without contrastive inversions; zero tilde characters.
-  6. Pass the automated Stage 4 Python verification check on `output/final_report.md` before cleanup.
-  7. Run dedicated `completeTaskSpace(task.id, { keep: false })` heredoc (`{"done":true}`), kill workers, and set `research_state.md` to `DONE`.
-- **Outputs & Exit Gate**: Validated `output/{final_report.md, audit_diff_log.md}`, confirmed browser closure, `research_state.md` state `DONE`.
+### Stage 4 — Sandwich Drafting, On-Demand Causal Mermaid & Exit Gate ([audit-protocol.md](./references/audit-protocol.md))
+1. Write `output/audit_diff_log.md` first (indexed strictly by `ClaimID` + raw URL, decoupled from final `Rxx` numbering); re-read `prompts/intent_brief.md` to draft a 15 - 25 line《章节与判断句骨架》.
+2. Draft `output/<简洁研究标题>.md` (use a clean, concise topic title without redundant `深度研究报告` suffix or generic `final_report.md` so Obsidian displays it directly as the note title) disclosing `fetched_ratio` in the top metadata line, with body audit invisibility, bold thesis-led subheadings, executive summary inheriting `[待核验]`, distinct chapters and chronologically ascending sample tables per independent technology route/entity, thesis-locked Steelman 《对立叙事审视》, real anti-false-precision Markdown table, on-demand vertical `flowchart TB` causal Mermaid (`<= 14` nodes, `<br/>` labels `<= 36` visual units/line) when multi-actor/cross-time causal chains benefit from visualization, clean draft `[^R01]` citations, `## 研究底稿与稽核追踪索引` second-to-last, and `## 参考文献与权威信源全索引` as the final `## ` heading.
+3. Run `finalize_obsidian.py --report <task_dir>/output/<简洁研究标题>.md`, then `validate_report.py --report <task_dir>/output/<简洁研究标题>.md` (auto-probing `../audit/verified_sources.json` for URL provenance and `access: "terminal"` exemption), verify `exit 0` (8/8 rules), and set `stage: "DONE"` and `validation_passed: true`.
 
-## Templates: `research_state.md` & Swarm Briefs
+## 5. `research_state.md` v3.2.1 Template & Script CLI Quick Reference
 
 ```yaml
 topic: "<subject>"
 cutoff_date: "<YYYY-MM-DD>"
+orchestrator_host: "antigravity | gemini_app | codex_cli"
+tab_a_channel: "gemini_app_dispatch | task_mode | chat_search_google | cloud_native"
+run_mode: "standard | deep"
 prompt_mode: "compiled | raw"
-stage: "STAGE_0 | STAGE_1 | STAGE_2A | STAGE_2B | STAGE_2_5 | STAGE_3 | STAGE_4 | DONE"
-degraded_mode: false
-ego_task_id: null
-tab_b_target_id: null
-tab_a_target_id: null
-tab_b_chat_url: ""
+stage: "STAGE_0 | STAGE_1_TAB_A | WAITING_FOR_TAB_B | STAGE_1_TAB_B | STAGE_2 | STAGE_2_5 | STAGE_3 | STAGE_4 | DONE"
+ego_space_id: null
 tab_a_chat_url: ""
-tab_b_chats_created: 0
-tab_b_model_actual: ""
-tab_b_model_fallback: ""
-ui_models:
-  tab_a: "Neon High"
-  tab_b: ""
-poll_log: []
+tab_b_input_type: "url | docx | markdown | clipboard | none"
+tab_b_source_ref: ""
+stage3_targets_count: 0
+stage3_overflow_used: 0
+validation_passed: false
 ```
 
-- **`worker-browser` (`gemini-4-hydrogen-medium`)**: Enforce [browser-playbook.md](./references/browser-playbook.md) short pulses (`<= 25`s), Tab B 3-attempt ladder (`4 Neon + High -> 4 Neon + Medium -> 4 Hydrogen + High`, `3 / 5.5 / 8` min Reload-First pulses, post-reload fast-fail, `Delete` dead chat), silent `3.5`-min (`210`s) active polling (`just wait`), parallel Tab A (`draft_neon.md` before any Tab B escalation), shell-redirection write + host `wc -c` check, `<= 25`-line report.
-- **`worker-audit` (`gemini-4-hydrogen-medium`)**: Execute Stage 2a static decomposition (zero open search) + Stage 2b `mechanical_diff.md` & URL grading; reply `<= 30` lines with compact dual-draft digest.
-- **`critic-adversary` / `critic-method` (`gemini-4-neon-high`)**: Challenge digest + `mechanical_diff.md` in one parallel pass; output strictly executable work-orders (`audit/debate_briefs/`).
-- **`worker-fetch` (`gemini-4-hydrogen-medium`)**: Verify assigned `TargetID`s from `audit/diff_and_targets.md`, write evidence to `audit/supplements/`, return 1-line verified cards with direct non-homepage URLs.
+```bash
+# Stage 1 Tab A primary (/gemini-app result.md -> _drafts/draft_neon.md + _urls.json)
+python3 <skill_dir>/scripts/harvest_gemini_url.py --mode tab-a-task --input "<result_md_path>" --out-dir "<task_dir>"
 
-## Final Verification Checklist
+# Stage 1 Tab A ego-browser fallback (--wait 420) / Tab B 5s harvest (--mode tab-b)
+python3 <skill_dir>/scripts/harvest_gemini_url.py --mode tab-b --input "<url|path|clipboard>" --out-dir "<task_dir>"
 
-- [ ] Host `wc -c` verified `_drafts/{draft_neon, draft_dr}.md` > 500 bytes before Stage 2a/2b handoff.
-- [ ] `audit/debate_briefs/{adversary.md, method.md}` generated by `gemini-4-neon-high` and arbitrated into `diff_and_targets.md`.
-- [ ] Quantitative probabilities carry parameter source tags, 5% step headline ranges, and `verify_calc.py` exit `0`.
-- [ ] `output/final_report.md` contains Mermaid timeline (if `>= 4` events), `参考文献与权威信源全索引`, `研究底稿与稽核追踪索引`, zero opaque redirects/homepages, zero tildes.
-- [ ] `completeTaskSpace(task.id, { keep: false })` returned `{ done: true }` in its own final heredoc; `research_state.md` marks `DONE`.
+# Stage 2 pre-wash (6 tiers + portal-reprint warning) & Stage 3 auto-merge (GRADE_B_LOG_ONLY sync)
+python3 <skill_dir>/scripts/prep_audit.py --task-dir "<task_dir>"
+python3 <skill_dir>/scripts/merge_ledger.py --task-dir "<task_dir>"
+
+# Stage 4 deterministic Obsidian bidirectional block-link compilation + 8-rule exit gate
+python3 <skill_dir>/scripts/finalize_obsidian.py --report "<task_dir>/output/<简洁研究标题>.md"
+python3 <skill_dir>/scripts/validate_report.py --report "<task_dir>/output/<简洁研究标题>.md"
+```
+
+**Swarm / Subagent Worker Brief Contracts (`antigravity` Host)**:
+- **`worker-browser` (`gemini-helium-medium` / `Gemini Helium (Medium)`, 2 - 5 turns)**: Fallback only — follow [browser-playbook.md](./references/browser-playbook.md) short pulses (`<= 25`s) when `/gemini-app` is unavailable/unmounted (Task Mode or single `Chat + Search Google` backup) or on Tab B `exit 30` DOM drift; return compact JSON (`<= 10` lines) and await immediate kill.
+- **`worker-audit` (`gemini-helium-medium` / `Gemini Helium (Medium)`, single-pass kill)**: Read `_drafts/draft_neon.md`, `_drafts/draft_dr.md` (if present), and `audit/url_summary.md`; write `audit/claim_ledger.md` and `audit/mechanical_diff.md` with zero open-web search and zero A/B grading; return `<= 30`-line digest and await immediate kill.
+- **`critic-adversary` (`gemini-4-neon-xhigh`, parallel 1 round)**: Pressure-test the `<= 30`-line digest, `prompts/intent_brief.md`, and `audit/mechanical_diff.md` bidirectionally; write executable work-orders to `audit/debate_briefs/adversary.md`.
+- **`critic-method` (`gemini-4-neon-xhigh`, parallel 1 round)**: Audit base rates, regime shifts, false precision, and missing institutional research (`1 - 2` `A-RESEARCH` orders) plus emit the full A/B grade table covering every item in `audit/mechanical_diff.md` to `audit/debate_briefs/method.md`.
+- **`worker-fetch` (`gemini-helium-medium` / `Gemini Helium (Medium)`, 1 - 3 shards, `<= 3` targets & `<= 10` turns/shard)**: Verify A-grade targets, `FinancialResearchReport`, `filetype:pdf` think-tank/PE-VC reports, and `URL_BATCH` items (zero commercial portal reprints as Grade A); write 7-column evidence cards to `audit/supplements/<target_id>.md`.
+
+## 6. Final Verification Checklist
+
+### Common Gates (All Hosts)
+- [ ] Step 0 recorded `orchestrator_host` and `tab_a_channel` (`antigravity`/`codex_cli` defaulted to `/gemini-app` `gemini_app_dispatch`, or fell back to `tab-a-task` with `space_closed: true`; `gemini_app` host used `cloud_native`).
+- [ ] `prep_audit.py` emitted per-tier `A-DIRECT`/`A-RESEARCH`/`B-SECONDARY` quotas & `portal_reprints_count`; `merge_ledger.py` blocked `UNVERIFIED`/`DROPPED`, recorded `fetched_ratio`, and reported `remaining_pending == 0`.
+- [ ] Stage 3 penetrated `A-DIRECT` + `A-RESEARCH` with zero commercial portal reprints as sole Grade A basis; `output/audit_diff_log.md` indexes entries by `ClaimID` + raw URL.
+- [ ] Stage 4 disclosed `fetched_ratio`, compiled bidirectional block links via `finalize_obsidian.py`, passed `validate_report.py` (`exit 0`, provenance & on-demand `flowchart TB` Mermaid checks), and set `DONE` + `validation_passed: true`.
+
+### Antigravity Swarm-Specific Gates
+- [ ] Single-pass `worker-audit` (`gemini-helium-medium`) killed right after disk write with zero A/B grading.
+- [ ] Parallel `critic-adversary` & `critic-method` (`gemini-4-neon-xhigh`) completed debate + A/B table and killed; `worker-fetch` (`gemini-helium-medium`) queried `FinancialResearchReport` / `filetype:pdf` and all workers torn down cleanly.
